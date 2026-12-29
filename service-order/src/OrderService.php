@@ -124,7 +124,7 @@ class OrderService
     public function getOrder(string $id, ?string $userId = null): ?array
     {
         $sql = "SELECT id, user_id, total_amount, currency, status::text, shipping_address,
-                       payment_id, created_at, updated_at
+                       payment_id, customer_email, customer_name, created_at, updated_at
                 FROM orders.orders
                 WHERE id = :id";
 
@@ -263,6 +263,29 @@ class OrderService
         }
 
         return [$orders, $total, $page, $totalPages];
+    }
+
+    // ─── STATS ─────────────────────────────────────────────────
+
+    /**
+     * Compte toutes les commandes, et celles de chacun des 7 derniers jours (UTC).
+     *
+     * @return array{total: int, by_day: list<array{date: string, count: int}>}
+     */
+    public function stats(): array
+    {
+        $byDay = $this->db->query(
+            "SELECT to_char(day, 'YYYY-MM-DD') AS date, COUNT(o.id) AS count
+             FROM generate_series(CURRENT_DATE - 6, CURRENT_DATE, INTERVAL '1 day') AS day
+             LEFT JOIN orders.orders o ON o.created_at >= day AND o.created_at < day + INTERVAL '1 day'
+             GROUP BY day
+             ORDER BY day"
+        )->fetchAll();
+
+        return [
+            'total'  => (int) $this->db->query('SELECT COUNT(*) FROM orders.orders')->fetchColumn(),
+            'by_day' => $byDay,
+        ];
     }
 
     // ─── UPDATE STATUS ─────────────────────────────────────────

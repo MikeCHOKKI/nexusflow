@@ -72,6 +72,9 @@ func TestPaymentCanBeReadBackAndListed(t *testing.T) {
 	if len(page.Payments) != 2 || page.Pagination.Total != 3 || page.Pagination.TotalPages != 2 {
 		t.Errorf("page de %d paiements, pagination %v", len(page.Payments), page.Pagination)
 	}
+	if page.TotalAmount != 15000 {
+		t.Errorf("montant total %v, attendu celui des 3 paiements", page.TotalAmount)
+	}
 	if page.Payments[0].Id != last.Id {
 		t.Error("le paiement le plus récent devrait être en premier")
 	}

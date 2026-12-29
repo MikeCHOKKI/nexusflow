@@ -45,7 +45,7 @@ func (s *Store) Get(_ context.Context, id string) (*model.Payment, error) {
 	return s.update(id, func(*model.Payment) error { return nil })
 }
 
-func (s *Store) List(_ context.Context, f payment.Filter) ([]*model.Payment, int, error) {
+func (s *Store) List(_ context.Context, f payment.Filter) ([]*model.Payment, payment.Totals, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var found []*model.Payment
@@ -55,9 +55,12 @@ func (s *Store) List(_ context.Context, f payment.Filter) ([]*model.Payment, int
 		}
 	}
 	sort.SliceStable(found, func(i, j int) bool { return found[i].CreatedAt.After(found[j].CreatedAt) })
-	total := len(found)
-	start := min((f.Page-1)*f.Limit, total)
-	return found[start:min(start+f.Limit, total)], total, nil
+	totals := payment.Totals{Count: len(found)}
+	for _, p := range found {
+		totals.Amount += p.Amount
+	}
+	start := min((f.Page-1)*f.Limit, len(found))
+	return found[start:min(start+f.Limit, len(found))], totals, nil
 }
 
 func (s *Store) Refund(_ context.Context, id, _ string, giveBack func(*model.Payment) error) (*model.Payment, error) {

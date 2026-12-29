@@ -100,7 +100,7 @@ func (s *PaymentServer) ListPayments(
 		limit = 20
 	}
 
-	payments, total, err := s.payments.List(ctx, payment.Filter{
+	payments, totals, err := s.payments.List(ctx, payment.Filter{
 		Page:   page,
 		Limit:  limit,
 		Status: model.PaymentStatus(req.GetStatus()),
@@ -115,16 +115,17 @@ func (s *PaymentServer) ListPayments(
 		protos = append(protos, p.ToProto())
 	}
 
-	totalPages := (total + limit - 1) / limit
+	totalPages := (totals.Count + limit - 1) / limit
 
 	return &nexusflow.ListPaymentsResponse{
 		Payments: protos,
 		Pagination: &nexusflow.Pagination{
-			Total:      int32(total),
+			Total:      int32(totals.Count),
 			Page:       int32(page),
 			Limit:      int32(limit),
 			TotalPages: int32(totalPages),
 		},
+		TotalAmount: totals.Amount,
 	}, nil
 }
 

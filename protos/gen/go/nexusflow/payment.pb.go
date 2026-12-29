@@ -497,6 +497,7 @@ type ListPaymentsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Payments      []*Payment             `protobuf:"bytes,1,rep,name=payments,proto3" json:"payments,omitempty"`
 	Pagination    *Pagination            `protobuf:"bytes,2,opt,name=pagination,proto3" json:"pagination,omitempty"`
+	TotalAmount   float64                `protobuf:"fixed64,3,opt,name=total_amount,json=totalAmount,proto3" json:"total_amount,omitempty"` // somme de tous les paiements du filtre, pas de la page
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -543,6 +544,13 @@ func (x *ListPaymentsResponse) GetPagination() *Pagination {
 		return x.Pagination
 	}
 	return nil
+}
+
+func (x *ListPaymentsResponse) GetTotalAmount() float64 {
+	if x != nil {
+		return x.TotalAmount
+	}
+	return 0
 }
 
 type RefundPaymentRequest struct {
@@ -628,12 +636,13 @@ const file_payment_proto_rawDesc = "" +
 	"\x04page\x18\x01 \x01(\x05R\x04page\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\x05R\x05limit\x120\n" +
 	"\x06status\x18\x03 \x01(\x0e2\x18.nexusflow.PaymentStatusR\x06status\x12\x17\n" +
-	"\auser_id\x18\x04 \x01(\tR\x06userId\"}\n" +
+	"\auser_id\x18\x04 \x01(\tR\x06userId\"\xa0\x01\n" +
 	"\x14ListPaymentsResponse\x12.\n" +
 	"\bpayments\x18\x01 \x03(\v2\x12.nexusflow.PaymentR\bpayments\x125\n" +
 	"\n" +
 	"pagination\x18\x02 \x01(\v2\x15.nexusflow.PaginationR\n" +
-	"pagination\"M\n" +
+	"pagination\x12!\n" +
+	"\ftotal_amount\x18\x03 \x01(\x01R\vtotalAmount\"M\n" +
 	"\x14RefundPaymentRequest\x12\x1d\n" +
 	"\n" +
 	"payment_id\x18\x01 \x01(\tR\tpaymentId\x12\x16\n" +

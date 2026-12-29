@@ -37,6 +37,12 @@ class Router
             return;
         }
 
+        // GET /orders/stats → appelé par la passerelle, réservé à l'administrateur
+        if ($method === 'GET' && $uri === '/orders/stats') {
+            json_response($this->service->stats());
+            return;
+        }
+
         // GET /orders/{id} → getOrder
         if ($method === 'GET' && preg_match('#^/orders/([a-f0-9-]{36})$#i', $uri, $m)) {
             $this->handleGetOrder($m[1]);

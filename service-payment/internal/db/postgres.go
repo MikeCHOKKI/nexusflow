@@ -91,7 +91,7 @@ func (s *Postgres) Get(ctx context.Context, id string) (*model.Payment, error) {
 }
 
 // List implements payment.Store.
-func (s *Postgres) List(ctx context.Context, f payment.Filter) ([]*model.Payment, int, error) {
+func (s *Postgres) List(ctx context.Context, f payment.Filter) ([]*model.Payment, payment.Totals, error) {
 	const where = ` FROM payments.payments
 		WHERE ($1::uuid IS NULL OR user_id = $1) AND ($2::text IS NULL OR status::text = $2)`
 	var user, status *string
@@ -102,14 +102,15 @@ func (s *Postgres) List(ctx context.Context, f payment.Filter) ([]*model.Payment
 		status = &statuses[f.Status]
 	}
 
-	var total int
-	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*)`+where, user, status).Scan(&total); err != nil {
-		return nil, 0, err
+	var totals payment.Totals
+	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*), COALESCE(SUM(amount), 0)::float8`+where, user, status).
+		Scan(&totals.Count, &totals.Amount); err != nil {
+		return nil, payment.Totals{}, err
 	}
 	rows, err := s.pool.Query(ctx, `SELECT `+columns+where+` ORDER BY created_at DESC, id LIMIT $3 OFFSET $4`,
 		user, status, f.Limit, (f.Page-1)*f.Limit)
 	if err != nil {
-		return nil, 0, err
+		return nil, payment.Totals{}, err
 	}
 	defer rows.Close()
 
@@ -117,11 +118,11 @@ func (s *Postgres) List(ctx context.Context, f payment.Filter) ([]*model.Payment
 	for rows.Next() {
 		p, err := scan(rows)
 		if err != nil {
-			return nil, 0, err
+			return nil, payment.Totals{}, err
 		}
 		payments = append(payments, p)
 	}
-	return payments, total, rows.Err()
+	return payments, totals, rows.Err()
 }
 
 // Refund implements payment.Store. The row stays locked while giveBack runs.

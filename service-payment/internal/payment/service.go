@@ -34,6 +34,12 @@ type Filter struct {
 	UserID      string
 }
 
+// Totals sums up all the payments matching a filter, not only one page.
+type Totals struct {
+	Count  int
+	Amount float64
+}
+
 // Store keeps the payments.
 type Store interface {
 	// Begin records p as processing. If the order already has a payment that is
@@ -41,7 +47,7 @@ type Store interface {
 	Begin(ctx context.Context, p *model.Payment) (current *model.Payment, created bool, err error)
 	Finish(ctx context.Context, id string, status model.PaymentStatus, ref string) (*model.Payment, error)
 	Get(ctx context.Context, id string) (*model.Payment, error)
-	List(ctx context.Context, f Filter) (payments []*model.Payment, total int, err error)
+	List(ctx context.Context, f Filter) ([]*model.Payment, Totals, error)
 	// Refund holds the payment while giveBack runs, so that two simultaneous
 	// refunds give the money back only once. Refunding again is not an error.
 	Refund(ctx context.Context, id, reason string, giveBack func(*model.Payment) error) (*model.Payment, error)
@@ -89,8 +95,8 @@ func (s *Service) Get(ctx context.Context, id string) (*model.Payment, error) {
 	return s.store.Get(ctx, id)
 }
 
-// List returns one page of payments, most recent first, and the total count.
-func (s *Service) List(ctx context.Context, f Filter) ([]*model.Payment, int, error) {
+// List returns one page of payments, most recent first, and the totals.
+func (s *Service) List(ctx context.Context, f Filter) ([]*model.Payment, Totals, error) {
 	return s.store.List(ctx, f)
 }
 

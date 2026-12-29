@@ -71,6 +71,7 @@ message ListPaymentsRequest {
 message ListPaymentsResponse {
   repeated Payment payments = 1;
   Pagination pagination = 2;
+  double total_amount = 3;  // somme de tous les paiements du filtre, pas de la page
 }
 
 message RefundPaymentRequest {
