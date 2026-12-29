@@ -36,7 +36,7 @@ func (h *UsersHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
 		Limit: int32(limit),
 	})
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "list users: "+err.Error())
+		writeGRPCError(w, err)
 		return
 	}
 
@@ -51,7 +51,7 @@ func (h *UsersHandler) GetUser(w http.ResponseWriter, r *http.Request) {
 		Id: id,
 	})
 	if err != nil {
-		writeError(w, http.StatusNotFound, "user not found: "+err.Error())
+		writeGRPCError(w, err)
 		return
 	}
 
@@ -74,7 +74,7 @@ func (h *UsersHandler) ToggleStatus(w http.ResponseWriter, r *http.Request) {
 		Id: id,
 	})
 	if err != nil {
-		writeError(w, http.StatusNotFound, "user not found: "+err.Error())
+		writeGRPCError(w, err)
 		return
 	}
 
@@ -84,7 +84,7 @@ func (h *UsersHandler) ToggleStatus(w http.ResponseWriter, r *http.Request) {
 		IsActive: !user.GetIsActive(),
 	})
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "toggle status: "+err.Error())
+		writeGRPCError(w, err)
 		return
 	}
 

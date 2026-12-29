@@ -3,7 +3,13 @@ package handler
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
+	"regexp"
+
+	"github.com/gorilla/mux"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // JSONResponse is the standard envelope for all API responses.
@@ -44,4 +50,40 @@ func parseInt(s string, def int) int {
 		n = n*10 + int(c-'0')
 	}
 	return n
+}
+
+var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)
+
+// RequireUUID answers 404 to a malformed {id}, which would otherwise reach the
+// database and look like a failure of the service.
+func RequireUUID(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if id, ok := mux.Vars(r)["id"]; ok && !uuidPattern.MatchString(id) {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// writeGRPCError translates the failure of an internal service. Its details stay
+// in our logs.
+func writeGRPCError(w http.ResponseWriter, err error) {
+	s := status.Convert(err)
+	switch s.Code() {
+	case codes.InvalidArgument:
+		writeError(w, http.StatusBadRequest, s.Message())
+	case codes.NotFound:
+		writeError(w, http.StatusNotFound, s.Message())
+	case codes.Unauthenticated:
+		writeError(w, http.StatusUnauthorized, s.Message())
+	case codes.FailedPrecondition, codes.AlreadyExists:
+		writeError(w, http.StatusConflict, s.Message())
+	case codes.Unavailable, codes.DeadlineExceeded:
+		log.Printf("[gateway] service unavailable: %v", err)
+		writeError(w, http.StatusServiceUnavailable, "service unavailable, try again later")
+	default:
+		log.Printf("[gateway] internal error: %v", err)
+		writeError(w, http.StatusInternalServerError, "internal error")
+	}
 }

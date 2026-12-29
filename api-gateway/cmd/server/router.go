@@ -43,7 +43,7 @@ func newRouter(cfg *config.Config, clients *client.Clients, rdb *redis.Client) *
 
 	// Auth-protected routes.
 	protected := r.PathPrefix("/api/v1").Subrouter()
-	protected.Use(middleware.Auth(clients))
+	protected.Use(middleware.Auth(clients), handler.RequireUUID)
 	admin := middleware.RequireAdmin
 
 	// Auth me
