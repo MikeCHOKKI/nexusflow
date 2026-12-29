@@ -298,6 +298,9 @@ make test-service-user
 # Vérifier la sécurité et les paiements de l'extérieur, sur une pile démarrée
 make e2e
 
+# Couper puis relancer Redis, et vérifier que NexusFlow tient et se rétablit
+make outage
+
 # Vérifier le format du code Go
 make lint
 

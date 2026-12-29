@@ -2,6 +2,7 @@ package grpc
 
 import (
 	"context"
+	"errors"
 	"log"
 	"time"
 
@@ -74,6 +75,9 @@ func (s *userServer) Login(ctx context.Context, req *nexusflow.LoginRequest) (*n
 	if err != nil {
 		// Une seule réponse, pour ne pas révéler si le compte existe.
 		log.Printf("Login error: %v", err)
+		if errors.Is(err, service.ErrUnavailable) {
+			return nil, status.Error(codes.Unavailable, "user store unavailable")
+		}
 		return nil, status.Error(codes.Unauthenticated, "invalid email or password")
 	}
 
@@ -147,6 +151,9 @@ func (s *userServer) ValidateToken(ctx context.Context, req *nexusflow.ValidateT
 	user, err := s.auth.ValidateToken(ctx, req.Token)
 	if err != nil {
 		log.Printf("ValidateToken error: %v", err)
+		if errors.Is(err, service.ErrUnavailable) {
+			return nil, status.Error(codes.Unavailable, "user store unavailable")
+		}
 		return nil, status.Error(codes.Unauthenticated, "invalid or expired token")
 	}
 

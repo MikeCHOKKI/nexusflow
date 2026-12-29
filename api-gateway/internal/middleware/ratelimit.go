@@ -2,7 +2,6 @@
 package middleware
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"time"
@@ -47,17 +46,23 @@ func RateLimit(rdb *redis.Client, ips *ClientIP) func(http.Handler) http.Handler
 	}
 }
 
-// NewRedisClient creates a new Redis client from a connection URL.
-func NewRedisClient(ctx context.Context, redisURL string) (*redis.Client, error) {
+// redisTimeout is short: every request goes through Redis first, and must go on
+// without it when it is down.
+const redisTimeout = 300 * time.Millisecond
+
+// NewRedisClient creates a Redis client. It does not connect yet: the gateway
+// can start, and keep working, while Redis is down.
+func NewRedisClient(redisURL string) (*redis.Client, error) {
 	opts, err := redis.ParseURL(redisURL)
 	if err != nil {
 		return nil, fmt.Errorf("redis parse url: %w", err)
 	}
-	rdb := redis.NewClient(opts)
-	if err := rdb.Ping(ctx).Err(); err != nil {
-		return nil, fmt.Errorf("redis ping: %w", err)
-	}
-	return rdb, nil
+	opts.DialTimeout = redisTimeout
+	opts.ReadTimeout = redisTimeout
+	opts.WriteTimeout = redisTimeout
+	opts.PoolTimeout = redisTimeout
+	opts.MaxRetries = -1 // no retry
+	return redis.NewClient(opts), nil
 }
 
 func writeRateLimitError(w http.ResponseWriter, msg string) {

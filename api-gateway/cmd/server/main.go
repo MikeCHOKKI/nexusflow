@@ -24,14 +24,11 @@ func main() {
 	cfg := config.Load()
 
 	// ── Redis ──────────────────────────────────────────────────
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	rdb, err := middleware.NewRedisClient(ctx, cfg.RedisURL)
-	cancel()
+	rdb, err := middleware.NewRedisClient(cfg.RedisURL)
 	if err != nil {
 		log.Fatalf("[gateway] redis: %v", err)
 	}
 	defer rdb.Close()
-	log.Println("[gateway] redis connected")
 
 	// ── gRPC Clients ───────────────────────────────────────────
 	clients, err := client.New(

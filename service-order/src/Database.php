@@ -59,7 +59,8 @@ class Database
         $password = $parts['pass'] ?? 'nexusflow_dev';
 
         return sprintf(
-            'pgsql:host=%s;port=%d;dbname=%s;user=%s;password=%s',
+            // Délais maximaux : 3 s pour se connecter, 5 s par requête.
+            "pgsql:host=%s;port=%d;dbname=%s;user=%s;password=%s;connect_timeout=3;options='-c statement_timeout=5000'",
             $host,
             $port,
             $dbname,

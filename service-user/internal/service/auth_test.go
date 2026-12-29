@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/MikeCHOKKI/nexusflow/service-user/internal/db"
@@ -12,6 +13,8 @@ import (
 type fakeStore struct {
 	user    *model.User
 	revoked bool
+	dbErr   error // panne de PostgreSQL
+	redis   error // panne de Redis
 }
 
 func (f *fakeStore) CreateUser(_ context.Context, email, password, name string) (*model.User, error) {
@@ -20,6 +23,9 @@ func (f *fakeStore) CreateUser(_ context.Context, email, password, name string) 
 }
 
 func (f *fakeStore) GetUser(_ context.Context, id string) (*model.User, error) {
+	if f.dbErr != nil {
+		return nil, f.dbErr
+	}
 	if f.user == nil || f.user.ID != id {
 		return nil, db.ErrNotFound
 	}
@@ -27,13 +33,18 @@ func (f *fakeStore) GetUser(_ context.Context, id string) (*model.User, error) {
 }
 
 func (f *fakeStore) GetUserByEmail(_ context.Context, email string) (*model.User, error) {
+	if f.dbErr != nil {
+		return nil, f.dbErr
+	}
 	if f.user == nil || f.user.Email != email {
 		return nil, db.ErrNotFound
 	}
 	return f.user, nil
 }
 
-func (f *fakeStore) IsTokenBlacklisted(context.Context, string) (bool, error) { return f.revoked, nil }
+func (f *fakeStore) IsTokenBlacklisted(context.Context, string) (bool, error) {
+	return f.revoked, f.redis
+}
 
 func TestAccountLifecycle(t *testing.T) {
 	ctx := context.Background()
@@ -67,6 +78,23 @@ func TestAccountLifecycle(t *testing.T) {
 		defer func() { store.revoked = false }()
 		if _, err := auth.ValidateToken(ctx, token); err == nil {
 			t.Error("jeton accepté")
+		}
+	})
+	t.Run("Redis coupé : l'accès continue", func(t *testing.T) {
+		store.redis = errors.New("connexion refusée")
+		defer func() { store.redis = nil }()
+		if _, err := auth.ValidateToken(ctx, token); err != nil {
+			t.Errorf("jeton refusé : %v", err)
+		}
+	})
+	t.Run("PostgreSQL coupé : une panne, pas un refus", func(t *testing.T) {
+		store.dbErr = errors.New("connexion refusée")
+		defer func() { store.dbErr = nil }()
+		if _, err := auth.ValidateToken(ctx, token); !errors.Is(err, ErrUnavailable) {
+			t.Errorf("jeton : erreur %v, attendu ErrUnavailable", err)
+		}
+		if _, _, _, err := auth.Login(ctx, "alice@example.com", "password123"); !errors.Is(err, ErrUnavailable) {
+			t.Errorf("connexion : erreur %v, attendu ErrUnavailable", err)
 		}
 	})
 	t.Run("compte désactivé", func(t *testing.T) {
