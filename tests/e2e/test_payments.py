@@ -24,12 +24,18 @@ class PaymentTest(ShopTest):
         self.assertEqual((code, data["payment"]["id"]), (200, payment_id))
 
     def test_huit_paiements_simultanes_n_en_font_qu_un(self):
-        _, order = self.order(self.alice, self.product())
-        with ThreadPoolExecutor(8) as pool:
-            list(pool.map(lambda _: self.pay(self.alice, order["id"]), range(8)))
-        payments = call("GET", "/payments?limit=100", self.alice["token"])[1]["payments"]
-        paid = [p for p in payments if p["order_id"] == order["id"] and p["status"] == COMPLETED]
-        self.assertEqual(len(paid), 1)
+        # Le prestataire simulé refuse un paiement sur dix : on recommence avec une
+        # autre commande s'il a refusé le seul paiement lancé.
+        for _ in range(6):
+            _, order = self.order(self.alice, self.product())
+            with ThreadPoolExecutor(8) as pool:
+                list(pool.map(lambda _: self.pay(self.alice, order["id"]), range(8)))
+            payments = call("GET", "/payments?limit=100", self.alice["token"])[1]["payments"]
+            paid = [p for p in payments if p["order_id"] == order["id"] and p["status"] == COMPLETED]
+            self.assertLessEqual(len(paid), 1)
+            if paid:
+                return
+        self.fail("6 commandes de suite refusées par le prestataire")
 
     def test_remboursement_sans_motif_puis_nouveau_paiement(self):
         order_id, payment_id = self.paid_order(self.alice)
