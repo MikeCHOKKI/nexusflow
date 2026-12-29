@@ -41,15 +41,16 @@ VALUES
      850000, 'XOF', 'processing', 'Dakar, Sénégal — Sacré Cœur 3')
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO orders.order_items (order_id, product_id, product_name, quantity, unit_price, total_price)
+-- Identifiants fixes : sans eux, relancer le script dupliquait les articles.
+INSERT INTO orders.order_items (id, order_id, product_id, product_name, quantity, unit_price, total_price)
 VALUES
-    ('c0000000-0000-0000-0000-000000000001',
+    ('e0000000-0000-0000-0000-000000000001', 'c0000000-0000-0000-0000-000000000001',
      'b0000000-0000-0000-0000-000000000001', 'Smartphone Pro X', 1, 450000, 450000),
-    ('c0000000-0000-0000-0000-000000000001',
+    ('e0000000-0000-0000-0000-000000000002', 'c0000000-0000-0000-0000-000000000001',
      'b0000000-0000-0000-0000-000000000003', 'Casque Audio BT', 1, 75000, 75000),
-    ('c0000000-0000-0000-0000-000000000002',
+    ('e0000000-0000-0000-0000-000000000003', 'c0000000-0000-0000-0000-000000000002',
      'b0000000-0000-0000-0000-000000000002', 'Laptop UltraBook', 1, 850000, 850000)
-ON CONFLICT DO NOTHING;
+ON CONFLICT (id) DO NOTHING;
 
 -- ─── Payments ────────────────────────────────────────────────
 INSERT INTO payments.payments (id, order_id, user_id, amount, currency, method, status, transaction_ref)

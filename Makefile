@@ -1,66 +1,51 @@
-.PHONY: help up down build proto frontend seed test lint clean
+SERVICES := api-gateway service-user service-payment service-catalog service-notify service-order
 
-help: ## Show this help
+.PHONY: help up down build proto migrate seed demo test test-frontend smoke lint logs ps restart
+
+help: ## Affiche cette aide
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | \
 	awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
 
-up: ## Start all services with Docker Compose
+up: ## Démarre tous les services
 	docker compose up --build -d
 
-down: ## Stop all services
+down: ## Arrête tous les services
 	docker compose down
 
-build: proto ## Build all services
+build: ## Construit toutes les images
 	docker compose build
 
-proto: ## Generate protobuf code for all languages
-	@echo "Generating protos..."
-	@mkdir -p protos/gen/go protos/gen/python protos/gen/php
-	@protoc --go_out=protos/gen/go --go_opt=paths=source_relative \
-		--go-grpc_out=protos/gen/go --go-grpc_opt=paths=source_relative \
-		--python_out=protos/gen/python --grpc_python_out=protos/gen/python \
-		--php_out=protos/gen/php \
-		-I protos protos/*.proto
-	@echo "✓ Protos generated"
+proto: ## Régénère le code Go partagé depuis les fichiers .proto
+	docker build -f protos/Dockerfile --output type=local,dest=protos/gen/go/nexusflow .
 
-frontend: ## Install and build frontend
-	cd frontend && npm install && npm run build
+migrate: ## Applique une migration : make migrate FILE=002_customer_email.sql
+	@test -n "$(FILE)" || (echo "Précisez FILE=<fichier de db/migrations>" && exit 1)
+	docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -f /db/migrations/$(FILE)'
 
-migrate: ## Run pending database migrations
-	@for f in db/migrations/*.sql; do \
-		echo "→ Running migration: $$f..."; \
-		docker compose exec -T postgres psql -U nexusflow -d nexusflow -f /$$f 2>/dev/null || \
-		docker compose exec -T postgres psql -U nexusflow -d nexusflow -c "$$(cat $$f)"; \
-	done
-	@echo "✓ Migrations applied"
+seed: ## Charge les données d'exemple (sans doublon si relancé)
+	docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -f /db/seeds/seed.sql'
 
-seed: ## Run database seed
-	docker compose exec postgres psql -U nexusflow -d nexusflow -f /db/seeds/seed.sql
+demo: up smoke ## Démarre tout, charge les données d'exemple et vérifie la pile
 
-test: ## Run all tests
-	@echo "Running tests..."
-	@for dir in api-gateway service-user service-catalog service-order service-payment service-notify; do \
-		echo "→ Testing $$dir..."; \
-		(cd $$dir && go test ./... 2>/dev/null || go test ./... 2>/dev/null || npm test 2>/dev/null || pytest 2>/dev/null || echo "  No tests defined"); \
-	done
+test: $(addprefix test-,$(SERVICES)) test-frontend ## Lance tous les tests, dans Docker
 
-lint: ## Lint all services
-	@echo "Linting..."
-	@cd api-gateway && golangci-lint run ./... 2>/dev/null || echo "  api-gateway: no linter"
-	@cd service-user && golangci-lint run ./... 2>/dev/null || echo "  service-user: no linter"
-	@cd service-payment && golangci-lint run ./... 2>/dev/null || echo "  service-payment: no linter"
-	@echo "✓ Lint complete"
+test-frontend: ## Vérifie les types et construit l'interface
+	docker build --progress=plain --target builder -f frontend/Dockerfile .
 
-clean: ## Clean build artifacts
-	rm -rf protos/gen/
-	rm -rf frontend/dist/
-	rm -rf api-gateway/bin/ service-user/bin/ service-payment/bin/
-	@echo "✓ Clean complete"
+test-%:
+	docker build --progress=plain --target test -f $*/Dockerfile .
 
-logs: ## Tail logs for all services
+smoke: ## Charge les données d'exemple et vérifie une pile déjà démarrée
+	./scripts/smoke.sh
+
+lint: ## Vérifie le format du code Go
+	@out=$$(docker run --rm -v "$(CURDIR)":/src:ro -w /src golang:1.22-alpine gofmt -l api-gateway service-user service-payment); \
+	test -z "$$out" || (echo "À formater :"; echo "$$out"; exit 1)
+
+logs: ## Suit les journaux de tous les services
 	docker compose logs -f
 
-ps: ## Show running containers
+ps: ## Liste les conteneurs
 	docker compose ps
 
-restart: down up ## Restart all services
+restart: down up ## Redémarre tous les services

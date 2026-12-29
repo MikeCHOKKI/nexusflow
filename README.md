@@ -137,7 +137,7 @@ MailHog · gRPC · Protobuf
 |---------|------------|---------|
 | Go (gateway, user, payment) | `go-redis`, `pgx`, `jwt-go`, `grpc` | `go.mod` / `go.sum` |
 | Python (catalog, notify) | `fastapi`, `asyncpg`, `grpcio`, `aiosmtplib` | `requirements.txt` |
-| PHP (order) | `grpc/grpc`, `predis/predis` | `composer.json` |
+| PHP (order) | `predis/predis` | `composer.json` |
 | Frontend | `react`, `motion`, `recharts`, `phosphor-icons` | `package.json` |
 
 ---
@@ -156,9 +156,9 @@ MailHog · gRPC · Protobuf
 git clone https://github.com/MikeCHOKKI/nexusflow.git
 cd nexusflow
 
-# Démarrer tous les services
-make up
-# ou : docker compose up --build -d
+# Démarrer tous les services, charger les données d'exemple et vérifier que tout répond
+make demo
+# sans make : docker compose up --build -d, puis ./scripts/smoke.sh
 
 # Vérifier l'état
 docker compose ps
@@ -189,7 +189,7 @@ make down
 | Rôle | Email | Mot de passe |
 |------|-------|-------------|
 | **Admin** | `admin@nexusflow.local` | `password123` |
-| **Client** | `client@nexusflow.local` | `password123` |
+| **Client** | `alice@example.com` | `password123` |
 
 ### API Endpoints
 
@@ -259,7 +259,7 @@ nexusflow/
 │   └── adr/
 ├── docker-compose.yml     # Orchestration complète
 ├── Makefile               # Commandes automatisées
-├── .env                   # Variables d'environnement
+├── .env.example           # Réglages facultatifs, à copier en .env
 └── README.md              # Ce fichier
 ```
 
@@ -283,13 +283,16 @@ nexusflow/
 ## 🧪 Tests
 
 ```bash
-# Lancer tous les tests
+# Lancer tous les tests (dans Docker, rien d'autre à installer)
 make test
 
-# Vérifier le lint
+# Tester un seul service
+make test-service-user
+
+# Vérifier le format du code Go
 make lint
 
-# Construire les protos
+# Régénérer le code gRPC après une modification des fichiers .proto
 make proto
 ```
 

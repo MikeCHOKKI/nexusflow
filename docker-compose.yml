@@ -10,7 +10,8 @@ services:
       - "${PG_PORT:-5433}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./db/migrations:/docker-entrypoint-initdb.d
+      - ./db/migrations:/docker-entrypoint-initdb.d:ro
+      - ./db:/db:ro # pour make seed et make migrate
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U nexusflow"]
       interval: 5s
