@@ -5,7 +5,7 @@ appropriées (email, log, alerte).
 """
 
 from logger import logger
-from notifier import send_email, format_email, send_notification
+from notifier import escape_html, format_email, send_email, send_notification
 
 
 async def handle_order_created(data: dict) -> None:
@@ -66,6 +66,8 @@ async def handle_order_status_changed(data: dict) -> None:
             subject = f"Commande #{data.get('order_id', '?')} expédiée"
         case _:
             subject = f"Commande #{data.get('order_id', '?')} : {new_status}"
+            data = escape_html(data)
+            new_status = escape_html(new_status)
             body = (
                 f"<p>Bonjour,</p>"
                 f"<p>Le statut de votre commande "
@@ -133,6 +135,7 @@ async def handle_payment_failed(data: dict) -> None:
 
     customer_email = data.get("customer_email", "")
     if customer_email:
+        order_id, reason = escape_html(order_id), escape_html(reason)
         body = (
             f"<p>Bonjour,</p>"
             f"<p>Le paiement de votre commande "
