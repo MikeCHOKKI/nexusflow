@@ -5,7 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"io"
+	"log"
 	"net/http"
 	"time"
 
@@ -18,19 +19,38 @@ import (
 
 // PaymentHandler exposes payment endpoints.
 type PaymentHandler struct {
-	clients *client.Clients
-	rdb     *redis.Client
-	orders  *OrderHandler
+	payments pb.PaymentServiceClient
+	orders   *OrderHandler
+	notify   func(event string, data map[string]any)
 }
 
 func NewPaymentHandler(clients *client.Clients, rdb *redis.Client, orderAddr string) *PaymentHandler {
-	return &PaymentHandler{clients: clients, rdb: rdb, orders: NewOrderHandler(orderAddr)}
+	return &PaymentHandler{
+		payments: clients.Payment,
+		orders:   NewOrderHandler(orderAddr),
+		notify:   func(event string, data map[string]any) { publish(rdb, event, data) },
+	}
+}
+
+// publish sends an event to the notification service. A lost event must not
+// fail the payment.
+func publish(rdb *redis.Client, event string, data map[string]any) {
+	payload, err := json.Marshal(map[string]any{
+		"type":      event,
+		"data":      data,
+		"timestamp": time.Now().UTC().Format(time.RFC3339),
+	})
+	if err == nil {
+		err = rdb.Publish(context.Background(), "nexusflow:notifications", payload).Err()
+	}
+	if err != nil {
+		log.Printf("[gateway] event %s not sent: %v", event, err)
+	}
 }
 
 // POST /api/v1/payments
 func (h *PaymentHandler) ProcessPayment(w http.ResponseWriter, r *http.Request) {
 	userID := middleware.UserIDFromContext(r.Context())
-	userEmail := middleware.UserEmailFromContext(r.Context())
 
 	var body struct {
 		OrderID string `json:"order_id"`
@@ -62,7 +82,7 @@ func (h *PaymentHandler) ProcessPayment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	resp, err := h.clients.Payment.ProcessPayment(r.Context(), &pb.ProcessPaymentRequest{
+	resp, err := h.payments.ProcessPayment(r.Context(), &pb.ProcessPaymentRequest{
 		OrderId:  order.ID,
 		UserId:   userID,
 		Amount:   order.TotalAmount,
@@ -70,54 +90,72 @@ func (h *PaymentHandler) ProcessPayment(w http.ResponseWriter, r *http.Request) 
 		Method:   pb.PaymentMethod(method),
 	})
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "payment failed: "+err.Error())
+		writeGRPCError(w, err)
 		return
 	}
 
-	// Publier un événement payment.received sur Redis pour le Notification Service
-	if resp.GetPayment() != nil {
-		p := resp.GetPayment()
-		userName := middleware.UserNameFromContext(r.Context())
-		eventData := map[string]interface{}{
-			"order_id":       p.OrderId,
-			"payment_id":     p.Id,
-			"user_id":        userID,
-			"customer_email": userEmail,
-			"customer_name":  userName,
-			"amount":         p.Amount,
-			"currency":       p.Currency,
-			"payment_method": body.Method,
-			"transaction_id": p.TransactionRef,
-			"status":         p.Status.String(),
+	switch p := resp.GetPayment(); p.GetStatus() {
+	case pb.PaymentStatus_PAYMENT_COMPLETED:
+		changed, err := h.orders.recordPayment(p.OrderId, p.Id)
+		if errors.Is(err, errOrderClosed) {
+			// The order was cancelled while it was being paid.
+			h.giveBack(w, r, p)
+			return
 		}
-
-		payload := map[string]interface{}{
-			"type":      "payment.received",
-			"data":      eventData,
-			"timestamp": time.Now().UTC().Format(time.RFC3339),
+		if err != nil {
+			// The payment is safe: paying again finds it and repairs the link.
+			log.Printf("[gateway] order %s not linked to payment %s: %v", p.OrderId, p.Id, err)
 		}
-
-		payloadJSON, _ := json.Marshal(payload)
-		channel := "nexusflow:notifications"
-
-		if err := h.rdb.Publish(context.Background(), channel, payloadJSON).Err(); err != nil {
-			// Non-bloquant : on logge l'erreur mais on ne bloque pas la réponse
-			fmt.Printf("[gateway] redis publish payment.received: %v\n", err)
+		if changed || err != nil {
+			h.notify("payment.received", paymentEvent(r, p))
 		}
+	case pb.PaymentStatus_PAYMENT_FAILED:
+		event := paymentEvent(r, p)
+		event["reason"] = "Paiement refusé par l'opérateur"
+		h.notify("payment.failed", event)
 	}
 
 	writeSuccess(w, http.StatusOK, resp)
+}
+
+// giveBack refunds a payment whose order can no longer be served.
+func (h *PaymentHandler) giveBack(w http.ResponseWriter, r *http.Request, p *pb.Payment) {
+	_, err := h.payments.RefundPayment(context.WithoutCancel(r.Context()), &pb.RefundPaymentRequest{
+		PaymentId: p.Id,
+		Reason:    "Commande close pendant le paiement",
+	})
+	if err != nil {
+		log.Printf("[gateway] payment %s must be refunded by hand: %v", p.Id, err)
+		writeError(w, http.StatusBadGateway, "order is closed and the refund failed, contact support")
+		return
+	}
+	writeError(w, http.StatusConflict, "order is closed, payment refunded")
+}
+
+func paymentEvent(r *http.Request, p *pb.Payment) map[string]any {
+	return map[string]any{
+		"order_id":       p.OrderId,
+		"payment_id":     p.Id,
+		"user_id":        p.UserId,
+		"customer_email": middleware.UserEmailFromContext(r.Context()),
+		"customer_name":  middleware.UserNameFromContext(r.Context()),
+		"amount":         p.Amount,
+		"currency":       p.Currency,
+		"payment_method": p.Method.String(),
+		"transaction_id": p.TransactionRef,
+		"status":         p.Status.String(),
+	}
 }
 
 // GET /api/v1/payments/{id}
 func (h *PaymentHandler) GetPayment(w http.ResponseWriter, r *http.Request) {
 	id := mux.Vars(r)["id"]
 
-	payment, err := h.clients.Payment.GetPayment(r.Context(), &pb.GetPaymentRequest{
+	payment, err := h.payments.GetPayment(r.Context(), &pb.GetPaymentRequest{
 		Id: id,
 	})
 	if err != nil {
-		writeError(w, http.StatusNotFound, "payment not found")
+		writeGRPCError(w, err)
 		return
 	}
 	// Même réponse que pour un paiement inexistant : ne pas révéler qu'il existe.
@@ -150,14 +188,14 @@ func (h *PaymentHandler) ListPayments(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	resp, err := h.clients.Payment.ListPayments(r.Context(), &pb.ListPaymentsRequest{
+	resp, err := h.payments.ListPayments(r.Context(), &pb.ListPaymentsRequest{
 		Page:   int32(page),
 		Limit:  int32(limit),
 		Status: status,
 		UserId: owner,
 	})
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "list payments: "+err.Error())
+		writeGRPCError(w, err)
 		return
 	}
 
@@ -171,18 +209,23 @@ func (h *PaymentHandler) RefundPayment(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Reason string `json:"reason"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	// Le motif est facultatif : l'interface n'envoie aucun corps.
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
 		writeError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
 		return
 	}
 
-	resp, err := h.clients.Payment.RefundPayment(r.Context(), &pb.RefundPaymentRequest{
+	resp, err := h.payments.RefundPayment(r.Context(), &pb.RefundPaymentRequest{
 		PaymentId: id,
 		Reason:    body.Reason,
 	})
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "refund failed: "+err.Error())
+		writeGRPCError(w, err)
 		return
+	}
+	// L'argent est rendu ; un second appel réparerait le statut de la commande.
+	if err := h.orders.recordRefund(resp.GetPayment().GetOrderId(), id); err != nil {
+		log.Printf("[gateway] order of payment %s not marked as refunded: %v", id, err)
 	}
 
 	writeSuccess(w, http.StatusOK, resp)

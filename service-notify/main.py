@@ -13,10 +13,13 @@ from http.server import HTTPServer, BaseHTTPRequestHandler
 from threading import Thread
 
 import redis.asyncio as aioredis
+from redis.exceptions import RedisError
 
 from config import settings
 from logger import logger
 from handlers import dispatch
+
+RETRY_SECONDS = 2
 
 
 class HealthHandler(BaseHTTPRequestHandler):
@@ -49,78 +52,50 @@ def run_health_server() -> None:
     server.serve_forever()
 
 
-async def listen() -> None:
-    """Boucle principale : écoute Redis et dispatch les événements."""
-    logger.info(
-        "Connexion à Redis",
-        extra={"url": settings.redis_url},
-    )
+async def listen(client) -> None:
+    """Écoute le canal et traite les événements, jusqu'à la perte de la connexion."""
+    async with client.pubsub() as pubsub:
+        await pubsub.subscribe(settings.redis_notifications_channel)
+        logger.info(
+            "Abonné au canal",
+            extra={"channel": settings.redis_notifications_channel},
+        )
+        async for message in pubsub.listen():
+            if message["type"] == "message":
+                await handle(message["data"])
 
-    redis_client = aioredis.from_url(
-        settings.redis_url,
-        decode_responses=True,
-    )
 
+async def handle(raw: str) -> None:
+    """Traite un message. Un message invalide ou en erreur n'arrête pas l'écoute."""
     try:
-        await redis_client.ping()
-        logger.info("Connecté à Redis")
+        payload = json.loads(raw)
+        event_type, data = payload["type"], payload["data"]
+    except (ValueError, KeyError, TypeError) as exc:
+        logger.warning("Message invalide, ignoré", extra={"error": str(exc), "raw": raw[:200]})
+        return
+
+    logger.info("Événement reçu", extra={"type": event_type, "order_id": data.get("order_id")})
+    try:
+        await dispatch(event_type, data)
     except Exception as exc:
         logger.error(
-            "Impossible de se connecter à Redis",
-            extra={"error": str(exc)},
+            "Erreur lors du traitement de l'événement",
+            extra={"type": event_type, "error": str(exc)},
         )
-        raise
 
-    pubsub = redis_client.pubsub()
-    await pubsub.subscribe(settings.redis_notifications_channel)
 
-    logger.info(
-        "Abonné au canal",
-        extra={"channel": settings.redis_notifications_channel},
-    )
+async def listen_forever(client) -> None:
+    """Se réabonne après chaque coupure de Redis, au lieu d'arrêter le service.
 
-    try:
-        async for message in pubsub.listen():
-            if message["type"] != "message":
-                continue
-
-            raw = message.get("data", "")
-            if not raw:
-                continue
-
-            try:
-                payload = json.loads(raw)
-            except json.JSONDecodeError as exc:
-                logger.warning(
-                    "Message JSON invalide, ignoré",
-                    extra={"error": str(exc), "raw": raw[:200]},
-                )
-                continue
-
-            event_type = payload.get("type", "unknown")
-            data = payload.get("data", {})
-
-            logger.info(
-                "Événement reçu",
-                extra={"type": event_type, "order_id": data.get("order_id")},
-            )
-
-            try:
-                await dispatch(event_type, data)
-            except Exception as exc:
-                logger.error(
-                    "Erreur lors du traitement de l'événement",
-                    extra={
-                        "type": event_type,
-                        "error": str(exc),
-                    },
-                )
-    except asyncio.CancelledError:
-        logger.info("Boucle d'écoute interrompue")
-    finally:
-        await pubsub.unsubscribe(settings.redis_notifications_channel)
-        await redis_client.close()
-        logger.info("Déconnecté de Redis")
+    Redis ne garde pas les messages publiés pendant la coupure : ces e-mails-là
+    sont perdus (voir ADR 004).
+    """
+    while True:
+        try:
+            await listen(client)
+        except (RedisError, OSError) as exc:
+            logger.warning("Redis indisponible, nouvel essai", extra={"error": str(exc)})
+        await asyncio.sleep(RETRY_SECONDS)
 
 
 async def main() -> None:
@@ -132,7 +107,11 @@ async def main() -> None:
     health_thread = Thread(target=run_health_server, daemon=True)
     health_thread.start()
 
-    await listen()
+    client = aioredis.from_url(
+        settings.redis_url, decode_responses=True, socket_connect_timeout=2
+    )
+    async with client:
+        await listen_forever(client)
 
 
 if __name__ == "__main__":

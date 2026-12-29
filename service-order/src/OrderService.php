@@ -282,14 +282,13 @@ class OrderService
         if (!validate_order_status($status)) {
             throw new OrderException("Statut invalide : $status", 400);
         }
+        if ($status === 'refunded') {
+            throw new OrderException('Une commande devient remboursée par le remboursement de son paiement', 409);
+        }
 
         // FOR UPDATE : deux annulations simultanées rendraient le stock deux fois.
         $this->db->beginTransaction();
-        $stmt = $this->db->prepare(
-            "SELECT id, user_id, status::text, customer_email, customer_name FROM orders.orders WHERE id = :id FOR UPDATE"
-        );
-        $stmt->execute(['id' => $id]);
-        $current = $stmt->fetch();
+        $current = $this->lockOrder($id);
 
         if (!$current) {
             $this->db->rollBack();
@@ -300,6 +299,10 @@ class OrderService
         if (in_array($oldStatus, self::FINAL_STATUSES, true)) {
             $this->db->rollBack();
             throw new OrderException("Commande déjà close ($oldStatus)", 409);
+        }
+        if ($status === 'cancelled' && $current['payment_id'] !== null) {
+            $this->db->rollBack();
+            throw new OrderException('Commande déjà payée : il faut la rembourser', 409);
         }
         $userId         = $current['user_id'];
         $customerEmail  = $current['customer_email'] ?? '';
@@ -350,5 +353,94 @@ class OrderService
         }
 
         return $order;
+    }
+
+    // ─── PAIEMENT ──────────────────────────────────────────────
+
+    /**
+     * Lie une commande à son paiement accepté et la confirme.
+     *
+     * @return bool|null Vrai si ce rappel a créé le lien, faux s'il existait déjà, null si commande introuvable
+     */
+    public function recordPayment(string $id, string $paymentId): ?bool
+    {
+        return $this->changeLocked($id, function (array $current) use ($id, $paymentId): bool {
+            if ($current['payment_id'] === $paymentId) {
+                return false;
+            }
+            if ($current['payment_id'] !== null || in_array($current['status'], self::FINAL_STATUSES, true)) {
+                throw new OrderException("Commande close ou déjà payée ({$current['status']})", 409);
+            }
+            $this->db->prepare(
+                "UPDATE orders.orders
+                 SET payment_id = :payment_id, updated_at = NOW(),
+                     status = CASE WHEN status = 'pending' THEN 'confirmed' ELSE status END
+                 WHERE id = :id"
+            )->execute(['id' => $id, 'payment_id' => $paymentId]);
+
+            return true;
+        });
+    }
+
+    /**
+     * Marque une commande comme remboursée et prévient le client. Le stock ne
+     * revient pas : rien ne dit que les articles ont été rendus (ADR 003).
+     */
+    public function recordRefund(string $id, string $paymentId): ?bool
+    {
+        $customer = [];
+        $changed = $this->changeLocked($id, function (array $current) use ($id, $paymentId, &$customer): bool {
+            // Commande close : déjà remboursée, ou annulée pendant le paiement.
+            if (in_array($current['status'], self::FINAL_STATUSES, true)) {
+                return false;
+            }
+            if ($current['payment_id'] !== null && $current['payment_id'] !== $paymentId) {
+                throw new OrderException('Ce paiement n\'est pas celui de la commande', 409);
+            }
+            $customer = $current;
+            $this->db->prepare(
+                "UPDATE orders.orders SET payment_id = :payment_id, status = 'refunded', updated_at = NOW() WHERE id = :id"
+            )->execute(['id' => $id, 'payment_id' => $paymentId]);
+
+            return true;
+        });
+
+        if ($changed) {
+            try {
+                $this->pubSub->orderStatusChanged($id, $customer['user_id'], $customer['customer_email'] ?? '', $customer['customer_name'] ?? 'Client', $customer['status'], 'refunded');
+            } catch (\Throwable $e) {
+                error_log("Notification non envoyée pour la commande $id : {$e->getMessage()}");
+            }
+        }
+
+        return $changed;
+    }
+
+    /** Verrouille une commande jusqu'à la fin de la transaction. */
+    private function lockOrder(string $id): array|false
+    {
+        $stmt = $this->db->prepare(
+            "SELECT id, user_id, status::text, payment_id, customer_email, customer_name
+             FROM orders.orders WHERE id = :id FOR UPDATE"
+        );
+        $stmt->execute(['id' => $id]);
+
+        return $stmt->fetch();
+    }
+
+    /** @param callable(array): bool $change */
+    private function changeLocked(string $id, callable $change): ?bool
+    {
+        $this->db->beginTransaction();
+        try {
+            $current = $this->lockOrder($id);
+            $changed = $current ? $change($current) : null;
+            $this->db->commit();
+
+            return $changed;
+        } catch (\Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
     }
 }

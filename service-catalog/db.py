@@ -51,6 +51,7 @@ class Database:
             settings.database_url,
             min_size=settings.db_pool_min_size,
             max_size=settings.db_pool_max_size,
+            command_timeout=5,
         )
         logger.info(
             "Database pool created (min=%d, max=%d).",

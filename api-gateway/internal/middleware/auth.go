@@ -8,7 +8,9 @@ import (
 
 	"github.com/MikeCHOKKI/nexusflow/api-gateway/internal/client"
 	pb "github.com/MikeCHOKKI/nexusflow/protos/gen/go/nexusflow"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 )
 
 type contextKey string
@@ -36,7 +38,13 @@ func Auth(clients *client.Clients) func(http.Handler) http.Handler {
 				"authorization", "Bearer "+token,
 			)
 			user, err := clients.User.ValidateToken(ctx, &pb.ValidateTokenRequest{Token: token})
-			if err != nil {
+			switch status.Code(err) {
+			case codes.OK:
+			case codes.Unavailable, codes.DeadlineExceeded:
+				// Not the caller's fault: a 401 would log them out for nothing.
+				writeAuthError(w, http.StatusServiceUnavailable, "authentication service unavailable")
+				return
+			default:
 				writeAuthError(w, http.StatusUnauthorized, "invalid or expired token")
 				return
 			}

@@ -95,7 +95,7 @@ package "Microservices" as Services {
   note right of PS
     gRPC :50054
     Stub provider (90% succès)
-    Stockage Redis + in-memory
+    Stockage PostgreSQL
     Process / Get / Refund
   end note
 
@@ -161,12 +161,13 @@ GW --> PS : "gRPC :50054"
 US --> PG : "SQL (schema users)"
 CS --> PG : "SQL (schema catalog)"
 OS --> PG : "SQL (schema orders)"
+PS --> PG : "SQL (schema payments)"
 
 ' Services → Redis
 US --> RD : "Cache sessions"
 CS --> RD : "Cache catalogue"
 OS --> RD : "Pub/Sub → nexusflow:notifications <<order.created, order.status_changed>>"
-PS --> RD : "Stockage paiements + Pub/Sub"
+GW --> RD : "Limite de requêtes + Pub/Sub <<payment.received, payment.failed>>"
 NS --> RD : "Sub ← nexusflow:notifications"
 
 ' Notify → MailHog

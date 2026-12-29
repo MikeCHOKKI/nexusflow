@@ -49,6 +49,12 @@ class Router
             return;
         }
 
+        // PUT /orders/{id}/payment et /orders/{id}/refund → appelés par la passerelle
+        if ($method === 'PUT' && preg_match('#^/orders/([a-f0-9-]{36})/(payment|refund)$#i', $uri, $m)) {
+            $this->handleOrderPayment($m[1], strtolower($m[2]));
+            return;
+        }
+
         json_response(null, 'Route non trouvée', 404);
     }
 
@@ -121,5 +127,21 @@ class Router
         }
 
         json_response($order);
+    }
+
+    private function handleOrderPayment(string $id, string $action): void
+    {
+        $body = get_json_body();
+        validate_required($body, ['payment_id']);
+
+        $changed = $action === 'payment'
+            ? $this->service->recordPayment($id, $body['payment_id'])
+            : $this->service->recordRefund($id, $body['payment_id']);
+
+        if ($changed === null) {
+            json_response(null, 'Commande introuvable', 404);
+        }
+
+        json_response(['changed' => $changed]);
     }
 }

@@ -22,7 +22,8 @@ class RedisPubSub
     {
         $redisUrl = $_ENV['REDIS_URL'] ?? 'redis://redis:6379';
         $this->channel = $_ENV['NOTIFY_CHANNEL'] ?? 'nexusflow:notifications';
-        $this->redis = new PredisClient($redisUrl);
+        // Délais courts : une commande ne doit pas attendre une notification.
+        $this->redis = new PredisClient($redisUrl . '?timeout=0.3&read_write_timeout=1');
     }
 
     /**

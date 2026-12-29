@@ -33,13 +33,31 @@ services:
     ports:
       - "127.0.0.1:${MAILHOG_PORT:-8026}:8025"
 
+  # Rejoue les migrations à chaque démarrage, puis s'arrête : une base créée par
+  # une version précédente est ainsi mise à jour sans rien effacer.
+  migrate:
+    image: postgres:16-alpine
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-nexusflow}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-nexusflow_dev}
+      PGDATABASE: ${POSTGRES_DB:-nexusflow}
+    volumes:
+      - ./db:/db:ro
+    entrypoint: ["sh", "/db/migrate.sh"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   # ─── Services ────────────────────────────────────────────────
   # Seuls la passerelle et l'interface ont un port ouvert : les autres services
   # font confiance à leurs appelants et ne vérifient pas l'identité.
+  # « restart: on-failure » relance un service qui plante, pas un service arrêté.
   api-gateway:
     build:
       context: .
       dockerfile: api-gateway/Dockerfile
+    restart: on-failure
     ports:
       - "${GATEWAY_PORT:-8080}:8080"
     environment:
@@ -60,11 +78,14 @@ services:
         condition: service_started
       service-order:
         condition: service_started
+      service-payment:
+        condition: service_started
 
   service-user:
     build:
       context: .
       dockerfile: service-user/Dockerfile
+    restart: on-failure
     environment:
       GRPC_PORT: "50051"
       DATABASE_URL: postgresql://${POSTGRES_USER:-nexusflow}:${POSTGRES_PASSWORD:-nexusflow_dev}@postgres:5432/${POSTGRES_DB:-nexusflow}
@@ -80,6 +101,7 @@ services:
     build:
       context: .
       dockerfile: service-catalog/Dockerfile
+    restart: on-failure
     environment:
       GRPC_PORT: "50052"
       DATABASE_URL: postgresql://${POSTGRES_USER:-nexusflow}:${POSTGRES_PASSWORD:-nexusflow_dev}@postgres:5432/${POSTGRES_DB:-nexusflow}
@@ -94,6 +116,11 @@ services:
     build:
       context: .
       dockerfile: service-order/Dockerfile
+    restart: on-failure
+    # PHP ne limite pas la recherche d'un nom : sans Redis, une commande
+    # attendait le DNS plus de 8 s.
+    dns_opt: ["timeout:1", "attempts:1"]
+    dns_search: ["."]
     environment:
       APP_PORT: "50053"
       DATABASE_URL: postgresql://${POSTGRES_USER:-nexusflow}:${POSTGRES_PASSWORD:-nexusflow_dev}@postgres:5432/${POSTGRES_DB:-nexusflow}
@@ -110,17 +137,19 @@ services:
     build:
       context: .
       dockerfile: service-payment/Dockerfile
+    restart: on-failure
     environment:
       GRPC_PORT: "50054"
-      REDIS_URL: redis://redis:6379
+      DATABASE_URL: postgresql://${POSTGRES_USER:-nexusflow}:${POSTGRES_PASSWORD:-nexusflow_dev}@postgres:5432/${POSTGRES_DB:-nexusflow}
     depends_on:
-      redis:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
   service-notify:
     build:
       context: .
       dockerfile: service-notify/Dockerfile
+    restart: on-failure
     environment:
       SMTP_HOST: mailhog
       SMTP_PORT: "${SMTP_PORT:-1025}"

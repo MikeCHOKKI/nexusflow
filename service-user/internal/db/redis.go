@@ -13,22 +13,23 @@ type RedisClient struct {
 	client *redis.Client
 }
 
-// NewRedisClient initialise la connexion Redis.
+const redisTimeout = 300 * time.Millisecond
+
+// NewRedisClient prépare le client Redis sans se connecter : le service démarre
+// et fonctionne même si Redis est absent.
 func NewRedisClient(redisURL string) (*RedisClient, error) {
 	opts, err := redis.ParseURL(redisURL)
 	if err != nil {
 		return nil, fmt.Errorf("parse redis url: %w", err)
 	}
 
-	client := redis.NewClient(opts)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	if err := client.Ping(ctx).Err(); err != nil {
-		client.Close()
-		return nil, fmt.Errorf("redis ping: %w", err)
-	}
-	return &RedisClient{client: client}, nil
+	// Délais courts : chaque requête authentifiée passe par ici, même Redis coupé.
+	opts.DialTimeout = redisTimeout
+	opts.ReadTimeout = redisTimeout
+	opts.WriteTimeout = redisTimeout
+	opts.PoolTimeout = redisTimeout
+	opts.MaxRetries = -1 // aucun nouvel essai
+	return &RedisClient{client: redis.NewClient(opts)}, nil
 }
 
 // Close ferme la connexion Redis.

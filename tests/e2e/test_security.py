@@ -4,92 +4,14 @@ Lancer avec : make e2e. Chaque test crée ses propres comptes et produits, donc 
 suite peut être relancée sans remettre la base à zéro.
 """
 
-import json
-import os
-import time
 import unittest
-import urllib.error
-import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-API = os.environ.get("API", "http://localhost:8080") + "/api/v1"
-ADMIN = ("admin@nexusflow.local", "password123")
+from api import ShopTest, call, new_customer
 
 
-def call(method, path, token=None, body=None, headers=None, wait=True):
-    """Retourne (code HTTP, données). Patiente si la limite de requêtes est atteinte."""
-    headers = {"Content-Type": "application/json", **(headers or {})}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    data = None if body is None else json.dumps(body).encode()
-    request = urllib.request.Request(API + path, data, headers, method=method)
-    try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            code, raw = response.status, response.read()
-    except urllib.error.HTTPError as error:
-        code, raw = error.code, error.read()
-    if code == 429 and wait:
-        time.sleep(5)
-        return call(method, path, token, body, None, wait)
-    return code, (json.loads(raw).get("data") if raw else None)
-
-
-def login(email, password):
-    code, data = call("POST", "/auth/login", body={"email": email, "password": password})
-    assert code == 200, f"connexion de {email} : {code} {data}"
-    return data["token"]
-
-
-def new_customer(name="Client Test"):
-    email = f"test-{uuid.uuid4().hex[:12]}@example.com"
-    code, data = call(
-        "POST", "/auth/register", body={"email": email, "password": "password123", "name": name}
-    )
-    assert code == 201, f"inscription : {code} {data}"
-    return {"token": data["token"], "id": data["user"]["id"], "email": email}
-
-
-class SecurityTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.admin = login(*ADMIN)
-        cls.alice = new_customer("Alice Test")
-        cls.bob = new_customer("Bob Test")
-
-    def product(self, price=5000, stock=10):
-        code, data = call(
-            "POST",
-            "/products",
-            self.admin,
-            {"name": "Produit de test", "description": "x", "price": price, "currency": "XOF",
-             "category": "Test", "stock": stock},
-        )
-        self.assertEqual(code, 201, data)
-        return data["id"]
-
-    def stock(self, product_id):
-        return call("GET", f"/products/{product_id}", self.admin)[1].get("stock", 0)
-
-    def order(self, customer, product_id, quantity=1):
-        """Commande d'un client malhonnête : prix, nom et devise sont toujours falsifiés."""
-        item = {"product_id": product_id, "quantity": quantity, "unit_price": 1, "product_name": "Faux nom"}
-        return call(
-            "POST",
-            "/orders",
-            customer["token"],
-            {"items": [item], "currency": "USD", "shipping_address": "Cotonou"},
-        )
-
-    def pay(self, customer, order_id):
-        """Paiement d'un client malhonnête : le montant et la devise sont falsifiés."""
-        return call(
-            "POST",
-            "/payments",
-            customer["token"],
-            {"order_id": order_id, "method": "WAVE", "amount": 1, "currency": "USD"},
-        )
-
+class SecurityTest(ShopTest):
     # ─── Droits ────────────────────────────────────────────────
 
     def test_un_client_n_a_pas_les_droits_d_administrateur(self):
@@ -219,7 +141,3 @@ class ZRateLimitTest(unittest.TestCase):
             for i in range(105)
         ]
         self.assertIn(429, codes)
-
-
-if __name__ == "__main__":
-    unittest.main(verbosity=2)

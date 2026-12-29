@@ -3,6 +3,9 @@ package grpc
 
 import (
 	"context"
+	"errors"
+	"log"
+	"strings"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -16,12 +19,12 @@ import (
 // PaymentServer implements the protobuf PaymentServiceServer interface.
 type PaymentServer struct {
 	nexusflow.UnimplementedPaymentServiceServer
-	provider *payment.StubProvider
+	payments *payment.Service
 }
 
-// NewPaymentServer creates a PaymentServer backed by the given stub provider.
-func NewPaymentServer(provider *payment.StubProvider) *PaymentServer {
-	return &PaymentServer{provider: provider}
+// NewPaymentServer creates a PaymentServer backed by the given service.
+func NewPaymentServer(payments *payment.Service) *PaymentServer {
+	return &PaymentServer{payments: payments}
 }
 
 // ProcessPayment handles an incoming payment request.
@@ -47,26 +50,21 @@ func (s *PaymentServer) ProcessPayment(
 	}
 
 	// ── Process ─────────────────────────────────────────────────
-	payment, err := s.provider.ProcessPayment(
-		ctx,
-		req.OrderId,
-		req.UserId,
-		req.Amount,
-		req.Currency,
-		model.PaymentMethod(req.Method),
-	)
+	p, err := s.payments.Pay(ctx, model.Payment{
+		OrderID:  req.OrderId,
+		UserID:   req.UserId,
+		Amount:   req.Amount,
+		Currency: req.Currency,
+		Method:   model.PaymentMethod(req.Method),
+	})
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "process payment: %v", err)
+		return nil, toStatus("process payment", err)
 	}
 
 	// ── Response ────────────────────────────────────────────────
-	msg := "Payment processed successfully"
-	if payment.Status == model.Failed {
-		msg = "Payment failed"
-	}
-
+	msg := "Payment " + strings.ToLower(p.Status.Label())
 	return &nexusflow.PaymentResponse{
-		Payment: payment.ToProto(),
+		Payment: p.ToProto(),
 		Message: msg,
 	}, nil
 }
@@ -80,9 +78,9 @@ func (s *PaymentServer) GetPayment(
 		return nil, status.Error(codes.InvalidArgument, "payment id is required")
 	}
 
-	p, err := s.provider.GetPayment(ctx, req.Id)
+	p, err := s.payments.Get(ctx, req.Id)
 	if err != nil {
-		return nil, status.Errorf(codes.NotFound, "payment not found: %v", err)
+		return nil, toStatus("get payment", err)
 	}
 
 	return p.ToProto(), nil
@@ -102,14 +100,14 @@ func (s *PaymentServer) ListPayments(
 		limit = 20
 	}
 
-	statusFilter := model.PaymentStatus(-1)
-	if req.GetStatus() != nexusflow.PaymentStatus_PAYMENT_STATUS_UNSPECIFIED {
-		statusFilter = model.PaymentStatus(req.GetStatus())
-	}
-
-	payments, total, err := s.provider.ListPayments(ctx, page, limit, statusFilter, req.GetUserId())
+	payments, total, err := s.payments.List(ctx, payment.Filter{
+		Page:   page,
+		Limit:  limit,
+		Status: model.PaymentStatus(req.GetStatus()),
+		UserID: req.GetUserId(),
+	})
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "list payments: %v", err)
+		return nil, toStatus("list payments", err)
 	}
 
 	protos := make([]*nexusflow.Payment, 0, len(payments))
@@ -139,13 +137,26 @@ func (s *PaymentServer) RefundPayment(
 		return nil, status.Error(codes.InvalidArgument, "payment_id is required")
 	}
 
-	p, err := s.provider.RefundPayment(ctx, req.PaymentId, req.Reason)
+	p, err := s.payments.Refund(ctx, req.PaymentId, req.Reason)
 	if err != nil {
-		return nil, status.Errorf(codes.FailedPrecondition, "refund failed: %v", err)
+		return nil, toStatus("refund payment", err)
 	}
 
 	return &nexusflow.PaymentResponse{
 		Payment: p.ToProto(),
 		Message: "Payment refunded successfully",
 	}, nil
+}
+
+// toStatus maps a domain error to a gRPC status. Unexpected errors are logged
+// here and hidden from the caller.
+func toStatus(action string, err error) error {
+	switch {
+	case errors.Is(err, payment.ErrNotFound):
+		return status.Error(codes.NotFound, err.Error())
+	case errors.Is(err, payment.ErrNotRefundable):
+		return status.Error(codes.FailedPrecondition, err.Error())
+	}
+	log.Printf("%s: %v", action, err)
+	return status.Error(codes.Internal, action+" failed")
 }

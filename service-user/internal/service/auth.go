@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -32,6 +34,16 @@ type userStore interface {
 
 type tokenBlacklist interface {
 	IsTokenBlacklisted(ctx context.Context, token string) (bool, error)
+}
+
+// ErrUnavailable signale une panne interne, à ne pas confondre avec un refus.
+var ErrUnavailable = errors.New("user store unavailable")
+
+func unavailableUnlessNotFound(err error) error {
+	if errors.Is(err, db.ErrNotFound) {
+		return err
+	}
+	return fmt.Errorf("%w: %v", ErrUnavailable, err)
 }
 
 // NewAuthService crée un nouveau service d'authentification.
@@ -77,7 +89,7 @@ func (s *AuthService) Register(ctx context.Context, email, password, name string
 func (s *AuthService) Login(ctx context.Context, email, password string) (string, time.Time, *model.User, error) {
 	user, err := s.db.GetUserByEmail(ctx, email)
 	if err != nil {
-		return "", time.Time{}, nil, db.ErrNotFound
+		return "", time.Time{}, nil, unavailableUnlessNotFound(err)
 	}
 
 	if !user.IsActive {
@@ -103,7 +115,9 @@ func (s *AuthService) ValidateToken(ctx context.Context, tokenString string) (*m
 	// Vérifier la blacklist.
 	blacklisted, err := s.redis.IsTokenBlacklisted(ctx, tokenString)
 	if err != nil {
-		return nil, fmt.Errorf("check blacklist: %w", err)
+		// Sans Redis, on accepte le jeton : le refuser déconnecterait tout le
+		// monde. Un compte désactivé reste refusé, car PostgreSQL le dit plus bas.
+		log.Printf("liste des jetons révoqués indisponible : %v", err)
 	}
 	if blacklisted {
 		return nil, fmt.Errorf("token revoked")
@@ -126,7 +140,7 @@ func (s *AuthService) ValidateToken(ctx context.Context, tokenString string) (*m
 
 	user, err := s.db.GetUser(ctx, claims.UserID)
 	if err != nil {
-		return nil, fmt.Errorf("get user: %w", err)
+		return nil, unavailableUnlessNotFound(err)
 	}
 	// Le jeton reste valable 24 h : sans ce contrôle, un compte désactivé
 	// garderait son accès jusque-là.

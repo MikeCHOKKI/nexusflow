@@ -40,7 +40,6 @@ func main() {
 		log.Fatalf("redis: %v", err)
 	}
 	defer rdb.Close()
-	log.Println("redis: connected")
 
 	// ─── Services ───────────────────────────────────────────────
 	authSvc := service.NewAuthService(pg, rdb, cfg.JWTSecret)

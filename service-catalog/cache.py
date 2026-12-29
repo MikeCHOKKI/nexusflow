@@ -10,6 +10,7 @@ import logging
 from typing import Optional
 
 import redis.asyncio as aioredis
+from redis.exceptions import RedisError
 
 from config import settings
 
@@ -28,9 +29,15 @@ class ProductCache:
         self._redis = aioredis.from_url(
             settings.redis_url,
             decode_responses=True,
+            # Délais courts : sans Redis, on lit directement PostgreSQL.
+            socket_connect_timeout=0.3,
+            socket_timeout=0.3,
         )
-        await self._redis.ping()
-        logger.info("Redis connected.")
+        try:
+            await self._redis.ping()
+            logger.info("Redis connected.")
+        except (RedisError, OSError):
+            logger.warning("Redis unavailable, starting without cache.")
 
     async def close(self) -> None:
         """Ferme la connexion Redis."""

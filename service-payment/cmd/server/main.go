@@ -29,16 +29,15 @@ func main() {
 	// ── Load configuration ──────────────────────────────────────
 	cfg := config.Load()
 
-	// ── Initialise Redis ────────────────────────────────────────
-	redisClient, err := db.NewRedisClient(cfg.RedisURL)
+	// ── PostgreSQL ──────────────────────────────────────────────
+	store, err := db.NewPostgres(cfg.DatabaseURL)
 	if err != nil {
-		log.Fatalf("Failed to connect to Redis: %v", err)
+		log.Fatalf("Failed to connect to PostgreSQL: %v", err)
 	}
-	defer redisClient.Close()
-	log.Printf("✓ Connected to Redis at %s", cfg.RedisURL)
+	defer store.Close()
+	log.Println("✓ Connected to PostgreSQL")
 
-	// ── Initialise payment provider (stub) ──────────────────────
-	provider := payment.NewStubProvider(redisClient)
+	payments := payment.NewService(store, payment.StubProvider{})
 	log.Println("✓ Payment provider initialised (stub mode)")
 
 	// ── Start gRPC server ───────────────────────────────────────
@@ -51,7 +50,7 @@ func main() {
 	grpcServer := grpc.NewServer()
 
 	// Register the PaymentService
-	paymentServer := internalgrpc.NewPaymentServer(provider)
+	paymentServer := internalgrpc.NewPaymentServer(payments)
 	nexusflow.RegisterPaymentServiceServer(grpcServer, paymentServer)
 
 	// Enable reflection for debugging (grpcurl, etc.)

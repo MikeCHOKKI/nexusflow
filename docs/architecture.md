@@ -54,7 +54,7 @@ graph TB
 
 ### Redis Pub/Sub
 - **Canal** : `nexusflow:notifications`
-- **Événements** : `order.created`, `order.status_changed`, `payment.received`
+- **Événements** : `order.created`, `order.status_changed`, `payment.received`, `payment.failed`
 - **Avantages** : Découplage, scalabilité, <1ms latence
 
 ## Sécurité

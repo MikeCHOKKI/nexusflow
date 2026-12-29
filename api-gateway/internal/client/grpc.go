@@ -2,8 +2,10 @@
 package client
 
 import (
+	"context"
 	"fmt"
 	"log"
+	"time"
 
 	pb "github.com/MikeCHOKKI/nexusflow/protos/gen/go/nexusflow"
 	"google.golang.org/grpc"
@@ -75,5 +77,16 @@ func dial(addr string) (*grpc.ClientConn, error) {
 		// (_grpc_config.<service>). Si le DNS de la machine ne répond pas, le
 		// premier appel à chaque service attend 20 secondes.
 		grpc.WithDisableServiceConfig(),
+		grpc.WithUnaryInterceptor(withTimeout),
 	)
+}
+
+// callTimeout is the longest wait for any gRPC answer. Without it, a stuck
+// service would hold every request that depends on it.
+const callTimeout = 5 * time.Second
+
+func withTimeout(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoke grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	return invoke(ctx, method, req, reply, cc, opts...)
 }
