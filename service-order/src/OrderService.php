@@ -354,12 +354,4 @@ class OrderService
 
         return $order;
     }
-
-    /**
-     * Retourne l'instance RedisPubSub (pour injection par le Payment Service).
-     */
-    public function getPubSub(): RedisPubSub
-    {
-        return $this->pubSub;
-    }
 }

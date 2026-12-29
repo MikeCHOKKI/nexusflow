@@ -12,7 +12,6 @@ use Predis\Client as PredisClient;
  * Événements :
  * - order.created      → nouvelle commande créée
  * - order.status_changed → changement de statut
- * - payment.received   → paiement reçu (depuis le Payment Service)
  */
 class RedisPubSub
 {
@@ -71,19 +70,6 @@ class RedisPubSub
             'customer_name'  => $customerName,
             'old_status'     => $oldStatus,
             'new_status'     => $newStatus,
-        ]);
-    }
-
-    /**
-     * Publie un événement de paiement reçu.
-     */
-    public function paymentReceived(string $orderId, string $paymentId, float $amount, string $currency): void
-    {
-        $this->publish('payment.received', [
-            'order_id'   => $orderId,
-            'payment_id' => $paymentId,
-            'amount'     => $amount,
-            'currency'   => $currency,
         ]);
     }
 }
