@@ -1,6 +1,6 @@
 SERVICES := api-gateway service-user service-payment service-catalog service-notify service-order
 
-.PHONY: help up down build proto migrate seed demo test test-frontend smoke lint logs ps restart
+.PHONY: help up down build proto migrate seed demo test test-frontend smoke lint logs ps restart clean
 
 help: ## Affiche cette aide
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | \
@@ -11,6 +11,9 @@ up: ## Démarre tous les services
 
 down: ## Arrête tous les services
 	docker compose down
+
+clean: ## Remet à zéro : supprime conteneurs, images et BASE DE DONNÉES de NexusFlow
+	docker compose down --volumes --rmi local --remove-orphans
 
 build: ## Construit toutes les images
 	docker compose build

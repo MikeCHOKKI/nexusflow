@@ -173,7 +173,6 @@ make ps
 | **API Gateway** | [http://localhost:8080](http://localhost:8080) |
 | **Health Check** | [http://localhost:8080/health](http://localhost:8080/health) |
 | **MailHog (UI)** | [http://localhost:8026](http://localhost:8026) |
-| **MailHog (SMTP)** | `localhost:1026` |
 | **PostgreSQL** | `localhost:5433` (nexusflow/nexusflow_dev) |
 | **Redis** | `localhost:6380` |
 
@@ -181,8 +180,12 @@ make ps
 
 ```bash
 make down
-# ou : docker compose down -v  # avec suppression volumes
+# Tout remettre à zéro, base de données comprise
+make clean
 ```
+
+PostgreSQL, Redis et MailHog ne sont joignables que depuis ta machine, et les services internes n'ont aucun port
+ouvert : tout passe par la passerelle.
 
 ### Seed Credentials
 

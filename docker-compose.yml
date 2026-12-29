@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nexusflow_dev}
       POSTGRES_DB: ${POSTGRES_DB:-nexusflow}
     ports:
-      - "${PG_PORT:-5433}:5432"
+      - "127.0.0.1:${PG_PORT:-5433}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./db/migrations:/docker-entrypoint-initdb.d:ro
@@ -21,7 +21,7 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "${REDIS_PORT:-6380}:6379"
+      - "127.0.0.1:${REDIS_PORT:-6380}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -31,10 +31,11 @@ services:
   mailhog:
     image: mailhog/mailhog
     ports:
-      - "8026:8025"
-      - "1026:1025"
+      - "127.0.0.1:${MAILHOG_PORT:-8026}:8025"
 
   # ─── Services ────────────────────────────────────────────────
+  # Seuls la passerelle et l'interface ont un port ouvert : les autres services
+  # font confiance à leurs appelants et ne vérifient pas l'identité.
   api-gateway:
     build:
       context: .
@@ -63,8 +64,6 @@ services:
     build:
       context: .
       dockerfile: service-user/Dockerfile
-    ports:
-      - "50051:50051"
     environment:
       GRPC_PORT: "50051"
       DATABASE_URL: postgresql://${POSTGRES_USER:-nexusflow}:${POSTGRES_PASSWORD:-nexusflow_dev}@postgres:5432/${POSTGRES_DB:-nexusflow}
@@ -80,8 +79,6 @@ services:
     build:
       context: .
       dockerfile: service-catalog/Dockerfile
-    ports:
-      - "50052:50052"
     environment:
       GRPC_PORT: "50052"
       DATABASE_URL: postgresql://${POSTGRES_USER:-nexusflow}:${POSTGRES_PASSWORD:-nexusflow_dev}@postgres:5432/${POSTGRES_DB:-nexusflow}
@@ -96,11 +93,8 @@ services:
     build:
       context: .
       dockerfile: service-order/Dockerfile
-    ports:
-      - "50053:50053"
     environment:
       APP_PORT: "50053"
-      APP_DEBUG: "true"
       DATABASE_URL: postgresql://${POSTGRES_USER:-nexusflow}:${POSTGRES_PASSWORD:-nexusflow_dev}@postgres:5432/${POSTGRES_DB:-nexusflow}
       REDIS_URL: redis://redis:6379
       PAYMENT_SERVICE_ADDR: "service-payment:50054"
@@ -115,8 +109,6 @@ services:
     build:
       context: .
       dockerfile: service-payment/Dockerfile
-    ports:
-      - "50054:50054"
     environment:
       GRPC_PORT: "50054"
       REDIS_URL: redis://redis:6379
@@ -128,8 +120,6 @@ services:
     build:
       context: .
       dockerfile: service-notify/Dockerfile
-    ports:
-      - "50055:50055"
     environment:
       SMTP_HOST: mailhog
       SMTP_PORT: "${SMTP_PORT:-1025}"
@@ -147,7 +137,7 @@ services:
       context: .
       dockerfile: frontend/Dockerfile
     ports:
-      - "3000:80"
+      - "${FRONTEND_PORT:-3000}:80"
     depends_on:
       - api-gateway
 
