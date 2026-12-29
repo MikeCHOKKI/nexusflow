@@ -115,15 +115,17 @@ func (sp *StubProvider) GetPayment(ctx context.Context, id string) (*model.Payme
 	return p, nil
 }
 
-// ListPayments returns all stored payments (paginated).
-func (sp *StubProvider) ListPayments(ctx context.Context, page, limit int, statusFilter model.PaymentStatus) ([]*model.Payment, int, error) {
+// ListPayments returns stored payments (paginated), of one user if userID is set.
+func (sp *StubProvider) ListPayments(ctx context.Context, page, limit int, statusFilter model.PaymentStatus, userID string) ([]*model.Payment, int, error) {
 	sp.mu.Lock()
 	defer sp.mu.Unlock()
 
 	// Collect all payments from in-memory store
 	var all []*model.Payment
 	for _, p := range sp.payments {
-		all = append(all, p)
+		if userID == "" || p.UserID == userID {
+			all = append(all, p)
+		}
 	}
 
 	// Sort by created_at descending

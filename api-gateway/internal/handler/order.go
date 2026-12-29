@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 
 	"github.com/MikeCHOKKI/nexusflow/api-gateway/internal/middleware"
 	"github.com/gorilla/mux"
@@ -36,76 +37,83 @@ func (h *OrderHandler) restURL(path string) string {
 
 // POST /api/v1/orders
 func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
-	userID := middleware.UserIDFromContext(r.Context())
-	userEmail := middleware.UserEmailFromContext(r.Context())
-
-	body := map[string]interface{}{}
+	// Seuls le produit et la quantité sont transmis : le nom, le prix et la
+	// devise viennent du catalogue, l'identité vient du jeton.
+	var body struct {
+		Items []struct {
+			ProductID string `json:"product_id"`
+			Quantity  int    `json:"quantity"`
+		} `json:"items"`
+		ShippingAddress string `json:"shipping_address"`
+	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
 		return
 	}
-	body["user_id"] = userID
-	body["customer_email"] = userEmail
-	// customer_name optionnel — le mail l'utilise s'il est fourni
-	if name, ok := body["customer_name"]; !ok || name == "" {
-		body["customer_name"] = "Client"
-	}
 
-	data, _ := json.Marshal(body)
+	data, _ := json.Marshal(map[string]interface{}{
+		"items":            body.Items,
+		"shipping_address": body.ShippingAddress,
+		"user_id":          middleware.UserIDFromContext(r.Context()),
+		"customer_email":   middleware.UserEmailFromContext(r.Context()),
+		"customer_name":    middleware.UserNameFromContext(r.Context()),
+	})
 	resp, err := http.Post(h.restURL("/orders"), "application/json", bytes.NewReader(data))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create order: "+err.Error())
 		return
 	}
 	defer resp.Body.Close()
-
-	var result map[string]interface{}
-	json.NewDecoder(resp.Body).Decode(&result)
-	if resp.StatusCode >= 400 {
-		writeError(w, resp.StatusCode, fmt.Sprintf("order service error: %v", result))
-		return
-	}
-	writeSuccess(w, resp.StatusCode, unwrapPHPResponse(result))
+	relayOrderResponse(w, resp)
 }
 
-// GET /api/v1/orders
+// GET /api/v1/orders — a customer only sees their own orders.
 func (h *OrderHandler) ListOrders(w http.ResponseWriter, r *http.Request) {
-	userID := middleware.UserIDFromContext(r.Context())
-	url := h.restURL("/orders?user_id=" + userID)
-	if p := r.URL.Query().Get("page"); p != "" {
-		url += "&page=" + p
+	query := ownerFilter(r)
+	for _, name := range []string{"page", "limit", "status"} {
+		if v := r.URL.Query().Get(name); v != "" {
+			query.Set(name, v)
+		}
 	}
-	if l := r.URL.Query().Get("limit"); l != "" {
-		url += "&limit=" + l
-	}
-
-	resp, err := http.Get(url)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to list orders: "+err.Error())
-		return
-	}
-	defer resp.Body.Close()
-
-	var result map[string]interface{}
-	json.NewDecoder(resp.Body).Decode(&result)
-	writeSuccess(w, resp.StatusCode, unwrapPHPResponse(result))
+	h.get(w, "/orders?"+query.Encode())
 }
 
 // GET /api/v1/orders/{id}
 func (h *OrderHandler) GetOrder(w http.ResponseWriter, r *http.Request) {
-	id := mux.Vars(r)["id"]
-	userID := middleware.UserIDFromContext(r.Context())
-	url := h.restURL("/orders/" + id + "?user_id=" + userID)
+	h.get(w, "/orders/"+url.PathEscape(mux.Vars(r)["id"])+"?"+ownerFilter(r).Encode())
+}
 
-	resp, err := http.Get(url)
+func (h *OrderHandler) get(w http.ResponseWriter, path string) {
+	resp, err := http.Get(h.restURL(path))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "order not found: "+err.Error())
+		writeError(w, http.StatusBadGateway, "order service unavailable: "+err.Error())
 		return
 	}
 	defer resp.Body.Close()
+	relayOrderResponse(w, resp)
+}
 
+// ownerFilter limits a search to the caller, unless they are an administrator.
+func ownerFilter(r *http.Request) url.Values {
+	query := url.Values{}
+	if !middleware.IsAdmin(r.Context()) {
+		query.Set("user_id", middleware.UserIDFromContext(r.Context()))
+	}
+	return query
+}
+
+// relayOrderResponse forwards the answer of the PHP service in our own envelope.
+func relayOrderResponse(w http.ResponseWriter, resp *http.Response) {
 	var result map[string]interface{}
-	json.NewDecoder(resp.Body).Decode(&result)
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		writeError(w, http.StatusBadGateway, "unreadable answer from order service")
+		return
+	}
+	if resp.StatusCode >= 400 {
+		msg, _ := result["error"].(string)
+		writeError(w, resp.StatusCode, msg)
+		return
+	}
 	writeSuccess(w, resp.StatusCode, unwrapPHPResponse(result))
 }
 
@@ -122,7 +130,7 @@ func (h *OrderHandler) UpdateOrderStatus(w http.ResponseWriter, r *http.Request)
 	}
 
 	data, _ := json.Marshal(body)
-	req, _ := http.NewRequest(http.MethodPut, h.restURL("/orders/"+id+"/status"), bytes.NewReader(data))
+	req, _ := http.NewRequest(http.MethodPut, h.restURL("/orders/"+url.PathEscape(id)+"/status"), bytes.NewReader(data))
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := http.DefaultClient.Do(req)
@@ -132,7 +140,5 @@ func (h *OrderHandler) UpdateOrderStatus(w http.ResponseWriter, r *http.Request)
 	}
 	defer resp.Body.Close()
 
-	var result map[string]interface{}
-	json.NewDecoder(resp.Body).Decode(&result)
-	writeSuccess(w, resp.StatusCode, unwrapPHPResponse(result))
+	relayOrderResponse(w, resp)
 }

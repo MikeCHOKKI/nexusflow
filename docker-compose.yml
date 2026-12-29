@@ -98,7 +98,7 @@ services:
       APP_PORT: "50053"
       DATABASE_URL: postgresql://${POSTGRES_USER:-nexusflow}:${POSTGRES_PASSWORD:-nexusflow_dev}@postgres:5432/${POSTGRES_DB:-nexusflow}
       REDIS_URL: redis://redis:6379
-      PAYMENT_SERVICE_ADDR: "service-payment:50054"
+      CATALOG_URL: "http://service-catalog:8082/api/v1/products"
       NOTIFY_CHANNEL: "nexusflow:notifications"
     depends_on:
       postgres:

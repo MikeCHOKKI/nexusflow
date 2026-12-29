@@ -194,6 +194,9 @@ ouvert : tout passe par la passerelle.
 | **Admin** | `admin@nexusflow.local` | `password123` |
 | **Client** | `alice@example.com` | `password123` |
 
+Un client ne voit que ses commandes et ses paiements. La gestion des produits, des utilisateurs, des statuts et des
+remboursements est réservée à l'administrateur ([ADR 003](docs/adr/003-droits-prix-et-stock.md)).
+
 ### API Endpoints
 
 ```bash
@@ -212,11 +215,11 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v1/orders
 # ── Dashboard Stats ──────────────────────────────
 curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v1/dashboard/stats
 
-# ── Paiements ────────────────────────────────────
+# ── Paiements (le montant est celui de la commande) ────────────────────────────────────
 curl -X POST http://localhost:8080/api/v1/payments \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"order_id":"<order-uuid>","amount":450000,"currency":"XOF","method":"WAVE"}'
+  -d '{"order_id":"<order-uuid>","method":"WAVE"}'
 
 # ── Utilisateurs ─────────────────────────────────
 curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v1/users
@@ -291,6 +294,9 @@ make test
 
 # Tester un seul service
 make test-service-user
+
+# Vérifier les règles de sécurité de l'extérieur, sur une pile démarrée
+make e2e
 
 # Vérifier le format du code Go
 make lint

@@ -76,3 +76,23 @@ func TestGetUnknownPayment(t *testing.T) {
 		t.Errorf("erreur %v, attendu NotFound", err)
 	}
 }
+
+func TestListPaymentsOfOneUser(t *testing.T) {
+	ctx := context.Background()
+	srv := NewPaymentServer(payment.NewStubProvider(nil))
+	for _, user := range []string{"alice", "bob"} {
+		req := validRequest()
+		req.UserId = user
+		if _, err := srv.ProcessPayment(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	page, err := srv.ListPayments(ctx, &nexusflow.ListPaymentsRequest{UserId: "bob"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Payments) != 1 || page.Payments[0].UserId != "bob" || page.Pagination.Total != 1 {
+		t.Errorf("paiements de bob : %v", page)
+	}
+}

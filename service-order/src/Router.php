@@ -12,11 +12,8 @@ namespace NexusFlow;
  */
 class Router
 {
-    private OrderService $service;
-
-    public function __construct()
+    public function __construct(private readonly OrderService $service)
     {
-        $this->service = new OrderService();
     }
 
     /**
@@ -41,13 +38,13 @@ class Router
         }
 
         // GET /orders/{id} → getOrder
-        if ($method === 'GET' && preg_match('#^/orders/([a-f0-9-]+)$#i', $uri, $m)) {
+        if ($method === 'GET' && preg_match('#^/orders/([a-f0-9-]{36})$#i', $uri, $m)) {
             $this->handleGetOrder($m[1]);
             return;
         }
 
         // PUT /orders/{id}/status → updateOrderStatus
-        if ($method === 'PUT' && preg_match('#^/orders/([a-f0-9-]+)/status$#i', $uri, $m)) {
+        if ($method === 'PUT' && preg_match('#^/orders/([a-f0-9-]{36})/status$#i', $uri, $m)) {
             $this->handleUpdateOrderStatus($m[1]);
             return;
         }
@@ -61,18 +58,13 @@ class Router
     {
         $body = get_json_body();
 
-        validate_required($body, ['user_id', 'items', 'currency', 'shipping_address']);
-
-        $customerEmail = $body['customer_email'] ?? '';
-
-        $customerName = $body['customer_name'] ?? 'Client';
+        validate_required($body, ['user_id', 'shipping_address']);
 
         $result = $this->service->createOrder(
             userId:          $body['user_id'],
-            customerEmail:   $customerEmail,
-            customerName:    $customerName,
-            items:           $body['items'],
-            currency:        $body['currency'],
+            customerEmail:   $body['customer_email'] ?? '',
+            customerName:    $body['customer_name'] ?? 'Client',
+            cart:            Cart::fromRequest($body['items'] ?? null),
             shippingAddress: $body['shipping_address'],
         );
 

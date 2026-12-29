@@ -27,7 +27,7 @@ func Auth(clients *client.Clients) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			token, ok := extractBearer(r)
 			if !ok {
-				writeAuthError(w, "missing or malformed authorization header")
+				writeAuthError(w, http.StatusUnauthorized, "missing or malformed authorization header")
 				return
 			}
 
@@ -37,7 +37,7 @@ func Auth(clients *client.Clients) func(http.Handler) http.Handler {
 			)
 			user, err := clients.User.ValidateToken(ctx, &pb.ValidateTokenRequest{Token: token})
 			if err != nil {
-				writeAuthError(w, "invalid or expired token: "+err.Error())
+				writeAuthError(w, http.StatusUnauthorized, "invalid or expired token")
 				return
 			}
 
@@ -49,6 +49,23 @@ func Auth(clients *client.Clients) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+// RequireAdmin rejects authenticated users who are not administrators.
+// It must run after Auth, which puts the role in the request context.
+func RequireAdmin(next http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !IsAdmin(r.Context()) {
+			writeAuthError(w, http.StatusForbidden, "administrator role required")
+			return
+		}
+		next(w, r)
+	})
+}
+
+// IsAdmin tells whether the authenticated user is an administrator.
+func IsAdmin(ctx context.Context) bool {
+	return UserRoleFromContext(ctx) == "admin"
 }
 
 // UserIDFromContext extracts the authenticated user's ID from the request context.
@@ -91,8 +108,8 @@ func extractBearer(r *http.Request) (string, bool) {
 	return auth[7:], true
 }
 
-func writeAuthError(w http.ResponseWriter, msg string) {
+func writeAuthError(w http.ResponseWriter, status int, msg string) {
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusUnauthorized)
+	w.WriteHeader(status)
 	w.Write([]byte(`{"success":false,"data":null,"error":"` + msg + `"}`))
 }

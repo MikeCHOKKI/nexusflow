@@ -1,6 +1,6 @@
 """
 NexusFlow — Catalog Service REST Routes
-Endpoints REST utilisés en interne par l'API Gateway.
+Endpoints REST internes. Le service de commandes y réserve le stock.
 """
 
 from __future__ import annotations
@@ -12,8 +12,14 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
 
 from cache import cache
-from db import db
-from models import Product, ProductCreate, ProductListResponse, ProductUpdate
+from db import StockError, db
+from models import (
+    Product,
+    ProductCreate,
+    ProductListResponse,
+    ProductUpdate,
+    StockRequest,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -94,4 +100,27 @@ async def delete_product(product_id: str) -> Response:
 
     await cache.invalidate_product(product_id)
     logger.info("Product deleted: %s", product_id)
+    return Response(status_code=204)
+
+
+@router.post("/reserve")
+async def reserve_stock(body: StockRequest) -> dict:
+    """Réserve le stock d'une commande et donne les prix à appliquer."""
+    items = [(item.product_id, item.quantity) for item in body.items]
+    try:
+        reserved = await db.reserve_stock(items)
+    except StockError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    for product_id, _ in items:
+        await cache.invalidate_product(str(product_id))
+    return {"items": reserved}
+
+
+@router.post("/release", status_code=204)
+async def release_stock(body: StockRequest) -> Response:
+    """Rend le stock d'une commande annulée ou échouée."""
+    items = [(item.product_id, item.quantity) for item in body.items]
+    await db.release_stock(items)
+    for product_id, _ in items:
+        await cache.invalidate_product(str(product_id))
     return Response(status_code=204)

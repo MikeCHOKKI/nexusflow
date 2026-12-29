@@ -26,7 +26,8 @@ func TestCreateOrderUsesAuthenticatedIdentity(t *testing.T) {
 	}))
 	defer orders.Close()
 
-	body := `{"user_id":"victime","customer_email":"victime@example.com","items":[]}`
+	body := `{"user_id":"victime","customer_email":"victime@example.com",
+		"items":[{"product_id":"p1","quantity":2,"unit_price":1,"product_name":"Faux nom"}]}`
 	req := asUser(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)), "alice", "alice@example.com")
 	rec := httptest.NewRecorder()
 	NewOrderHandler(strings.TrimPrefix(orders.URL, "http://")).CreateOrder(rec, req)
@@ -36,6 +37,10 @@ func TestCreateOrderUsesAuthenticatedIdentity(t *testing.T) {
 	}
 	if received["user_id"] != "alice" || received["customer_email"] != "alice@example.com" {
 		t.Errorf("identité envoyée au service : %v", received)
+	}
+	item := received["items"].([]any)[0].(map[string]any)
+	if len(item) != 2 || item["product_id"] != "p1" || item["quantity"] != 2.0 {
+		t.Errorf("article transmis %v : seuls le produit et la quantité devraient passer", item)
 	}
 	var out struct {
 		Data struct{ ID string }

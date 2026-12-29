@@ -42,8 +42,8 @@ return [
     ],
 
     'services' => [
-        'payment' => [
-            'addr' => $_ENV['PAYMENT_SERVICE_ADDR'] ?? 'service-payment:50054',
+        'catalog' => [
+            'url' => $_ENV['CATALOG_URL'] ?? 'http://service-catalog:8082/api/v1/products',
         ],
     ],
 ];

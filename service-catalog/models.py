@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import Optional
 
+from uuid import UUID
+
 from pydantic import BaseModel, Field
 
 
@@ -60,3 +62,14 @@ class ProductListResponse(BaseModel):
     total: int
     page: int
     limit: int
+
+
+class StockItem(BaseModel):
+    """Quantité d'un produit à réserver ou à rendre."""
+
+    product_id: UUID
+    quantity: int = Field(..., gt=0, le=1000)
+
+
+class StockRequest(BaseModel):
+    items: list[StockItem] = Field(..., min_length=1, max_length=100)

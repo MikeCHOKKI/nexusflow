@@ -25,10 +25,10 @@ func newRouter(cfg *config.Config, clients *client.Clients, rdb *redis.Client) *
 	healthH := handler.NewHealthHandler(clients, clients.Conns)
 	authH := handler.NewAuthHandler(clients)
 	catalogH := handler.NewCatalogHandler(clients)
-	orderH := handler.NewOrderHandler("service-order:50053")
-	paymentH := handler.NewPaymentHandler(clients, rdb)
+	orderH := handler.NewOrderHandler(cfg.OrderServiceAddr)
+	paymentH := handler.NewPaymentHandler(clients, rdb, cfg.OrderServiceAddr)
 	usersH := handler.NewUsersHandler(clients)
-	dashboardH := handler.NewDashboardHandler(clients, clients.Conns, "service-order:50053")
+	dashboardH := handler.NewDashboardHandler(clients, clients.Conns, cfg.OrderServiceAddr)
 
 	// ── Routes ─────────────────────────────────────────────────
 
@@ -44,6 +44,7 @@ func newRouter(cfg *config.Config, clients *client.Clients, rdb *redis.Client) *
 	// Auth-protected routes.
 	protected := r.PathPrefix("/api/v1").Subrouter()
 	protected.Use(middleware.Auth(clients))
+	admin := middleware.RequireAdmin
 
 	// Auth me
 	protected.HandleFunc("/auth/me", authH.Me).Methods(http.MethodGet)
@@ -51,29 +52,29 @@ func newRouter(cfg *config.Config, clients *client.Clients, rdb *redis.Client) *
 	// Catalog
 	protected.HandleFunc("/products", catalogH.ListProducts).Methods(http.MethodGet)
 	protected.HandleFunc("/products/{id}", catalogH.GetProduct).Methods(http.MethodGet)
-	protected.HandleFunc("/products", catalogH.CreateProduct).Methods(http.MethodPost)
-	protected.HandleFunc("/products/{id}", catalogH.UpdateProduct).Methods(http.MethodPut)
-	protected.HandleFunc("/products/{id}", catalogH.DeleteProduct).Methods(http.MethodDelete)
+	protected.Handle("/products", admin(catalogH.CreateProduct)).Methods(http.MethodPost)
+	protected.Handle("/products/{id}", admin(catalogH.UpdateProduct)).Methods(http.MethodPut)
+	protected.Handle("/products/{id}", admin(catalogH.DeleteProduct)).Methods(http.MethodDelete)
 
 	// Orders
 	protected.HandleFunc("/orders", orderH.CreateOrder).Methods(http.MethodPost)
 	protected.HandleFunc("/orders", orderH.ListOrders).Methods(http.MethodGet)
 	protected.HandleFunc("/orders/{id}", orderH.GetOrder).Methods(http.MethodGet)
-	protected.HandleFunc("/orders/{id}/status", orderH.UpdateOrderStatus).Methods(http.MethodPut)
+	protected.Handle("/orders/{id}/status", admin(orderH.UpdateOrderStatus)).Methods(http.MethodPut)
 
 	// Payments
 	protected.HandleFunc("/payments", paymentH.ProcessPayment).Methods(http.MethodPost)
 	protected.HandleFunc("/payments", paymentH.ListPayments).Methods(http.MethodGet)
 	protected.HandleFunc("/payments/{id}", paymentH.GetPayment).Methods(http.MethodGet)
-	protected.HandleFunc("/payments/{id}/refund", paymentH.RefundPayment).Methods(http.MethodPost)
+	protected.Handle("/payments/{id}/refund", admin(paymentH.RefundPayment)).Methods(http.MethodPost)
 
 	// Users (admin)
-	protected.HandleFunc("/users", usersH.ListUsers).Methods(http.MethodGet)
-	protected.HandleFunc("/users/{id}", usersH.GetUser).Methods(http.MethodGet)
-	protected.HandleFunc("/users/{id}/toggle-status", usersH.ToggleStatus).Methods(http.MethodPatch)
+	protected.Handle("/users", admin(usersH.ListUsers)).Methods(http.MethodGet)
+	protected.Handle("/users/{id}", admin(usersH.GetUser)).Methods(http.MethodGet)
+	protected.Handle("/users/{id}/toggle-status", admin(usersH.ToggleStatus)).Methods(http.MethodPatch)
 
-	// Dashboard
-	protected.HandleFunc("/dashboard/stats", dashboardH.Stats).Methods(http.MethodGet)
+	// Dashboard (admin)
+	protected.Handle("/dashboard/stats", admin(dashboardH.Stats)).Methods(http.MethodGet)
 
 	return r
 }
