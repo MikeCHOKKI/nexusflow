@@ -2,7 +2,7 @@
     "name": "nexusflow/service-order",
     "description": "NexusFlow Order Service — microservice de gestion des commandes",
     "type": "project",
-    "license": "proprietary",
+    "license": "MIT",
     "autoload": {
         "psr-4": {
             "NexusFlow\\": "src/"
@@ -13,12 +13,17 @@
     },
     "require": {
         "php": ">=8.1",
-        "grpc/grpc": "^1.57",
-        "predis/predis": "^2.2",
+        "predis/predis": "^3.0",
         "vlucas/phpdotenv": "^5.6"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.5"
     },
     "config": {
         "optimize-autoloader": true,
-        "sort-packages": true
+        "sort-packages": true,
+        "platform": {
+            "php": "8.2.0"
+        }
     }
 }

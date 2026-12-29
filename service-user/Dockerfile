@@ -1,20 +1,21 @@
-# ─── User Service ────────────────────────────────────────────
+# ─── User Service ─────────────────────────────────────────────
 FROM golang:1.22-alpine AS builder
 WORKDIR /app
 
-# Cache dependencies
+# Code gRPC partagé, requis par la directive replace de go.mod
+COPY protos/gen/go/ ./protos/gen/go/
+
+# Dépendances, mises en cache tant que go.mod ne change pas
 COPY service-user/go.mod service-user/go.sum ./service-user/
 WORKDIR /app/service-user
 RUN go mod download
 
-# Proto stubs
-WORKDIR /app
-COPY protos/gen/go/ ./protos/gen/go/
-
-# Build service
-COPY service-user/ ./service-user/
-WORKDIR /app/service-user
+COPY service-user/ ./
 RUN CGO_ENABLED=0 go build -o /service ./cmd/server
+
+# Tests : docker build --target test (étape ignorée par les builds normaux)
+FROM builder AS test
+RUN go vet ./... && go test ./...
 
 # Runtime
 FROM alpine:3.19

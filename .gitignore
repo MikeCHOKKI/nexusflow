@@ -12,6 +12,7 @@ vendor/
 # Build outputs
 dist/
 build/
+*.tsbuildinfo
 *.exe
 *.exe~
 *.dll
@@ -46,8 +47,11 @@ __pycache__/
 *.egg
 .venv/
 venv/
+.pytest_cache/
 
-
+# PHP
+.phpunit.result.cache
+.phpunit.cache/
 
 # Generated
 protos/gen/go/go.sum

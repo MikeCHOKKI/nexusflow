@@ -8,7 +8,7 @@ import (
 	"github.com/go-redis/redis/v8"
 )
 
-// RedisClient encapsule le client Redis pour cache et blacklist.
+// RedisClient encapsule le client Redis pour la blacklist des tokens.
 type RedisClient struct {
 	client *redis.Client
 }
@@ -48,19 +48,4 @@ func (r *RedisClient) IsTokenBlacklisted(ctx context.Context, token string) (boo
 		return false, err
 	}
 	return exists > 0, nil
-}
-
-// CacheGet récupère une valeur depuis le cache.
-func (r *RedisClient) CacheGet(ctx context.Context, key string) (string, error) {
-	return r.client.Get(ctx, "cache:"+key).Result()
-}
-
-// CacheSet stocke une valeur dans le cache avec une durée de vie.
-func (r *RedisClient) CacheSet(ctx context.Context, key string, value string, ttl time.Duration) error {
-	return r.client.Set(ctx, "cache:"+key, value, ttl).Err()
-}
-
-// CacheDel supprime une clé du cache.
-func (r *RedisClient) CacheDel(ctx context.Context, key string) error {
-	return r.client.Del(ctx, "cache:"+key).Err()
 }

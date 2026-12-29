@@ -6,7 +6,7 @@ import (
 	"net/http"
 
 	"github.com/MikeCHOKKI/nexusflow/api-gateway/internal/client"
-	pb "github.com/MikeCHOKKI/nexusflow/api-gateway/gen"
+	pb "github.com/MikeCHOKKI/nexusflow/protos/gen/go/nexusflow"
 	"github.com/gorilla/mux"
 )
 

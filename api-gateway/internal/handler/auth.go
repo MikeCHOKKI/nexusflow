@@ -7,7 +7,7 @@ import (
 
 	"github.com/MikeCHOKKI/nexusflow/api-gateway/internal/client"
 	"github.com/MikeCHOKKI/nexusflow/api-gateway/internal/middleware"
-	pb "github.com/MikeCHOKKI/nexusflow/api-gateway/gen"
+	pb "github.com/MikeCHOKKI/nexusflow/protos/gen/go/nexusflow"
 )
 
 // AuthHandler exposes authentication endpoints.

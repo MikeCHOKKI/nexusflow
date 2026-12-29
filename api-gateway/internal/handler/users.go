@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"strconv"
 
-	pb "github.com/MikeCHOKKI/nexusflow/api-gateway/gen"
 	"github.com/MikeCHOKKI/nexusflow/api-gateway/internal/client"
 	"github.com/MikeCHOKKI/nexusflow/api-gateway/internal/middleware"
+	pb "github.com/MikeCHOKKI/nexusflow/protos/gen/go/nexusflow"
 	"github.com/gorilla/mux"
 )
 

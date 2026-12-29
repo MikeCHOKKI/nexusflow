@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/MikeCHOKKI/nexusflow/api-gateway/internal/client"
-	pb "github.com/MikeCHOKKI/nexusflow/api-gateway/gen"
+	pb "github.com/MikeCHOKKI/nexusflow/protos/gen/go/nexusflow"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/connectivity"
 )
@@ -33,13 +33,13 @@ func NewDashboardHandler(clients *client.Clients, conns []*grpc.ClientConn, orde
 // ─── Types ──────────────────────────────────────────────────────
 
 type dashboardStats struct {
-	TotalProducts int               `json:"totalProducts"`
-	TotalOrders   int               `json:"totalOrders"`
-	TotalRevenue  float64           `json:"totalRevenue"`
-	TotalUsers    int               `json:"totalUsers"`
-	OrdersTrend   []trendPoint      `json:"ordersTrend"`
-	RecentOrders  []orderSummary    `json:"recentOrders"`
-	Services      []serviceHealth   `json:"services"`
+	TotalProducts int             `json:"totalProducts"`
+	TotalOrders   int             `json:"totalOrders"`
+	TotalRevenue  float64         `json:"totalRevenue"`
+	TotalUsers    int             `json:"totalUsers"`
+	OrdersTrend   []trendPoint    `json:"ordersTrend"`
+	RecentOrders  []orderSummary  `json:"recentOrders"`
+	Services      []serviceHealth `json:"services"`
 }
 
 type trendPoint struct {
