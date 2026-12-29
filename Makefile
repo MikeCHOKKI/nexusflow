@@ -1,6 +1,6 @@
 SERVICES := api-gateway service-user service-payment service-catalog service-notify service-order
 
-.PHONY: help up down build proto migrate seed demo test test-frontend smoke e2e outage lint logs ps restart clean
+.PHONY: help up down build proto migrate seed demo test smoke e2e outage lint logs ps restart clean
 
 help: ## Affiche cette aide
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | \
@@ -29,10 +29,7 @@ seed: ## Charge les données d'exemple (sans doublon si relancé)
 
 demo: up smoke ## Démarre tout, charge les données d'exemple et vérifie la pile
 
-test: $(addprefix test-,$(SERVICES)) test-frontend ## Lance tous les tests, dans Docker
-
-test-frontend: ## Vérifie les types et construit l'interface
-	docker build --progress=plain --target builder -f frontend/Dockerfile .
+test: $(addprefix test-,$(SERVICES) frontend) ## Lance tous les tests, dans Docker
 
 test-%:
 	docker build --progress=plain --target test -f $*/Dockerfile .

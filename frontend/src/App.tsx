@@ -1,84 +1,81 @@
-import { useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
-import Sidebar, { type TabKey } from "./components/Sidebar";
-import Header from "./components/Header";
+import { useCallback, useEffect, useState } from "react";
+import ErrorNote from "./components/ErrorNote";
+import Shell, { pagesFor, type PageKey } from "./components/Shell";
+import { auth, clearToken, hasToken, messageOf, onSessionExpired, type User } from "./lib/api";
 import DashboardPage from "./pages/DashboardPage";
-import ProductsPage from "./pages/ProductsPage";
+import LoginPage from "./pages/LoginPage";
 import OrdersPage from "./pages/OrdersPage";
 import PaymentsPage from "./pages/PaymentsPage";
+import ProductsPage from "./pages/ProductsPage";
 import UsersPage from "./pages/UsersPage";
-import SettingsPage from "./pages/SettingsPage";
-import { useTheme } from "./hooks/useTheme";
 
-const tabTitles: Record<TabKey, string> = {
-  dashboard: "Dashboard",
-  products: "Produits",
-  orders: "Commandes",
-  payments: "Paiements",
-  users: "Utilisateurs",
-  settings: "Paramètres",
+type Session =
+  | { state: "checking" }
+  | { state: "unknown"; error: string } // le serveur est en panne : la session est peut-être bonne
+  | { state: "closed"; notice?: string }
+  | { state: "open"; user: User };
+
+const views: Record<PageKey, (props: { user: User }) => React.ReactNode> = {
+  "tableau-de-bord": DashboardPage,
+  produits: ProductsPage,
+  commandes: OrdersPage,
+  paiements: PaymentsPage,
+  utilisateurs: UsersPage,
 };
 
-const searchPages: TabKey[] = ["products", "orders", "payments"];
+/** La page est dans l'adresse : recharger ou revenir en arrière ne la perd pas. */
+function useHash() {
+  const [hash, setHash] = useState(window.location.hash);
+  useEffect(() => {
+    const update = () => setHash(window.location.hash);
+    window.addEventListener("hashchange", update);
+    return () => window.removeEventListener("hashchange", update);
+  }, []);
+  return hash.replace("#/", "");
+}
 
 export default function App() {
-  useTheme();
-  const [activeTab, setActiveTab] = useState<TabKey>("dashboard");
-  const [search, setSearch] = useState("");
+  const hash = useHash();
+  const [session, setSession] = useState<Session>(hasToken() ? { state: "checking" } : { state: "closed" });
 
-  // Reset search on tab change
-  const handleTabChange = (tab: TabKey) => {
-    setActiveTab(tab);
-    setSearch("");
+  const check = useCallback(() => {
+    setSession({ state: "checking" });
+    auth.me().then(
+      (user) => setSession({ state: "open", user }),
+      (error) => hasToken() && setSession({ state: "unknown", error: messageOf(error) }),
+    );
+  }, []);
+
+  useEffect(() => {
+    onSessionExpired(() => setSession({ state: "closed", notice: "Votre session a expiré. Reconnectez-vous." }));
+    if (hasToken()) check();
+  }, [check]);
+
+  if (session.state === "checking") {
+    return <p className="grid min-h-dvh place-items-center text-ink-soft">Ouverture de la session…</p>;
+  }
+  if (session.state === "unknown") {
+    return (
+      <main className="mx-auto grid min-h-dvh max-w-xl content-center px-4">
+        <ErrorNote message={session.error} onRetry={check} />
+      </main>
+    );
+  }
+  if (session.state === "closed") {
+    return <LoginPage notice={session.notice} onLogin={(user) => setSession({ state: "open", user })} />;
+  }
+
+  const { user } = session;
+  const allowed = pagesFor(user);
+  const page = (allowed.find(({ key }) => key === hash) ?? allowed[0]!).key;
+  const View = views[page];
+  const logout = () => {
+    clearToken();
+    setSession({ state: "closed" });
   };
-
-  const renderPage = () => {
-    const pageKey = activeTab;
-    switch (pageKey) {
-      case "dashboard":
-        return <DashboardPage />;
-      case "products":
-        return <ProductsPage />;
-      case "orders":
-        return <OrdersPage />;
-      case "payments":
-        return <PaymentsPage />;
-      case "users":
-        return <UsersPage />;
-      case "settings":
-        return <SettingsPage />;
-      default:
-        return <DashboardPage />;
-    }
-  };
-
   return (
-    <div className="flex h-screen bg-surface text-text-primary overflow-hidden">
-      {/* Sidebar */}
-      <Sidebar activeTab={activeTab} onTabChange={handleTabChange} />
-
-      {/* Main area */}
-      <div className="flex-1 flex flex-col ml-[var(--sidebar-width)] min-w-0">
-        <Header
-          title={tabTitles[activeTab]}
-          search={searchPages.includes(activeTab) ? search : undefined}
-          onSearch={searchPages.includes(activeTab) ? setSearch : undefined}
-        />
-
-        <main className="flex-1 overflow-y-auto">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={activeTab}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.15, ease: "easeOut" }}
-            >
-              {renderPage()}
-            </motion.div>
-          </AnimatePresence>
-        </main>
-      </div>
-    </div>
+    <Shell user={user} page={page} onLogout={logout}>
+      <View key={page} user={user} />
+    </Shell>
   );
 }

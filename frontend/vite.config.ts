@@ -1,29 +1,10 @@
-import { defineConfig } from "vite";
-import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  server: {
-    port: 5173,
-    proxy: {
-      "/api": {
-        target: "http://localhost:8080",
-        changeOrigin: true,
-        rewrite: (path: string) => path.replace(/^\/api/, ""),
-      },
-    },
-  },
-  build: {
-    sourcemap: false,
-    minify: "terser",
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          vendor: ["react", "react-dom"],
-          charts: ["recharts"],
-        },
-      },
-    },
-  },
+  // make up démarre la passerelle, qui sert /api/v1 telle quelle.
+  server: { proxy: { "/api": "http://localhost:8080" } },
+  test: { environment: "jsdom", setupFiles: "./src/test/setup.ts" },
 });

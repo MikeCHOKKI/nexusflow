@@ -1,326 +1,248 @@
-import { useState, useEffect, useCallback } from "react";
-import { Plus, PencilSimple, TrashSimple } from "@phosphor-icons/react";
-import DataTable, { type Column } from "../components/ui/DataTable";
-import StatusBadge from "../components/ui/StatusBadge";
-import Modal from "../components/ui/Modal";
-import PageContainer from "../components/PageContainer";
-import SearchInput from "../components/ui/SearchInput";
-import type { Product, ProductInput, ProductStatus } from "../lib/types";
-import { products as productsApi } from "../lib/api";
+import { PencilSimple, Plus, TrashSimple } from "@phosphor-icons/react";
+import { useEffect, useState, type FormEvent } from "react";
+import Badge from "../components/Badge";
+import DataTable, { type Column } from "../components/DataTable";
+import Dialog from "../components/Dialog";
+import ErrorNote from "../components/ErrorNote";
+import PageHeader from "../components/PageHeader";
+import { useAction, useRemote } from "../hooks/useRemote";
+import { products, type Product, type User } from "../lib/api";
+import { count, money } from "../lib/format";
 
-const categories = ["Électronique", "Mode", "Maison", "Alimentation", "Sport", "Beauté"];
+const LOW_STOCK = 5;
 
-const columns: Column<Product>[] = [
-  { key: "id", header: "ID", className: "font-mono text-accent text-xs", sortable: true },
-  { key: "name", header: "Nom", sortable: true },
-  {
-    key: "price",
-    header: "Prix",
-    render: (p) => `${p.price.toLocaleString("fr-FR")} FCFA`,
-    sortable: true,
-  },
-  {
-    key: "stock",
-    header: "Stock",
-    render: (p) => (
-      <span className={p.stock <= 5 ? "text-danger font-medium" : ""}>
-        {p.stock}
-      </span>
-    ),
-    sortable: true,
-  },
-  {
-    key: "category",
-    header: "Catégorie",
-    render: (p) => (
-      <span className="text-xs bg-accent/10 text-accent px-2 py-0.5 rounded-full">
-        {p.category}
-      </span>
-    ),
-  },
-  {
-    key: "status",
-    header: "Statut",
-    render: (p) => <StatusBadge status={p.status} />,
-  },
-];
+function ProductForm({ product, categories, onClose, onDone }: {
+  product?: Product;
+  categories: string[];
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const { busy, error, run } = useAction();
 
-const emptyForm: ProductInput = {
-  name: "",
-  description: "",
-  price: 0,
-  stock: 0,
-  category: "Électronique",
-  status: "active",
-};
-
-export default function ProductsPage() {
-  const [productList, setProductList] = useState<Product[]>([]);
-  const [page, setPage] = useState(1);
-  const [totalPages] = useState(3);
-  const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
-  const [form, setForm] = useState<ProductInput>(emptyForm);
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
-
-  useEffect(() => {
-    productsApi
-      .list({ page, search })
-      .then((res) => {
-        setProductList(res.data);
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [page, search]);
-
-  const openCreate = useCallback(() => {
-    setEditingProduct(null);
-    setForm(emptyForm);
-    setModalOpen(true);
-  }, []);
-
-  const openEdit = useCallback((product: Product) => {
-    setEditingProduct(product);
-    setForm({
-      name: product.name,
-      description: product.description,
-      price: product.price,
-      stock: product.stock,
-      category: product.category,
-      status: product.status,
-    });
-    setModalOpen(true);
-  }, []);
-
-  const handleSave = useCallback(async () => {
-    try {
-      if (editingProduct) {
-        const res = await productsApi.update(editingProduct.id, form);
-        setProductList((prev) =>
-          prev.map((p) => (p.id === editingProduct.id ? res.data : p)),
-        );
-      } else {
-        const res = await productsApi.create(form);
-        setProductList((prev) => [res.data, ...prev]);
-      }
-      setModalOpen(false);
-    } catch {
-      // Offline fallback: update local state
-      if (editingProduct) {
-        setProductList((prev) =>
-          prev.map((p) =>
-            p.id === editingProduct.id ? { ...p, ...form } : p,
-          ),
-        );
-      } else {
-        const fakeProduct: Product = {
-          id: `PROD-${String(Date.now()).slice(-4)}`,
-          ...form,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        };
-        setProductList((prev) => [fakeProduct, ...prev]);
-      }
-      setModalOpen(false);
-    }
-  }, [editingProduct, form]);
-
-  const handleDelete = useCallback(async (id: string) => {
-    try {
-      await productsApi.delete(id);
-    } catch {
-      // fallback
-    }
-    setProductList((prev) => prev.filter((p) => p.id !== id));
-    setConfirmDelete(null);
-  }, []);
-
-  const filtered = search
-    ? productList.filter(
-        (p) =>
-          p.name.toLowerCase().includes(search.toLowerCase()) ||
-          p.id.toLowerCase().includes(search.toLowerCase()),
-      )
-    : productList;
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const field = (name: string) => String(form.get(name) ?? "").trim();
+    const input = {
+      name: field("name"),
+      description: field("description"),
+      price: Number(field("price")),
+      stock: Number(field("stock")),
+      category: field("category"),
+    };
+    run(
+      () =>
+        product
+          ? products.update(product.id, { ...input, is_active: form.has("active") })
+          : products.create(input),
+      onDone,
+    );
+  };
 
   return (
-    <PageContainer
-      title="Produits"
-      actions={
-        <button
-          onClick={openCreate}
-          className="flex items-center gap-1.5 px-4 py-2 bg-accent hover:bg-accent/90 text-white text-sm font-medium rounded-lg transition-colors"
-        >
-          <Plus size={16} weight="bold" />
-          Ajouter
-        </button>
-      }
-    >
-      {/* Filters */}
-      <div className="flex items-center gap-3 mb-4">
-        <div className="w-64">
-          <SearchInput value={search} onChange={setSearch} />
+    <Dialog title={product ? "Modifier le produit" : "Nouveau produit"} onClose={onClose}>
+      <form onSubmit={submit} className="grid gap-5">
+        <label className="field">
+          Nom
+          <input name="name" defaultValue={product?.name} required maxLength={255} />
+        </label>
+        <label className="field">
+          Description
+          <textarea name="description" defaultValue={product?.description} rows={3} />
+        </label>
+        <div className="grid gap-5 sm:grid-cols-2">
+          <label className="field">
+            Prix ({product && product.currency !== "XOF" ? product.currency : "FCFA"})
+            <input name="price" type="number" min="0.01" step="0.01" defaultValue={product?.price} required />
+          </label>
+          <label className="field">
+            Stock
+            <input name="stock" type="number" min="0" step="1" defaultValue={product?.stock ?? 0} required />
+          </label>
         </div>
-        <select className="px-3 py-2 text-sm bg-surface border border-border rounded-lg text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/30">
-          <option value="">Toutes les catégories</option>
-          {categories.map((cat) => (
-            <option key={cat} value={cat}>{cat}</option>
-          ))}
-        </select>
-      </div>
-
-      {/* Table */}
-      <div className="bg-surface-elevated border border-border rounded-xl overflow-hidden">
-        <DataTable
-          columns={[
-            ...columns,
-            {
-              key: "actions",
-              header: "",
-              render: (p) => (
-                <div className="flex items-center gap-1">
-                  <button
-                    onClick={() => openEdit(p)}
-                    className="p-1.5 rounded-md text-text-muted hover:text-accent hover:bg-accent/10 transition-colors"
-                  >
-                    <PencilSimple size={16} />
-                  </button>
-                  <button
-                    onClick={() => setConfirmDelete(p.id)}
-                    className="p-1.5 rounded-md text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
-                  >
-                    <TrashSimple size={16} />
-                  </button>
-                </div>
-              ),
-            },
-          ]}
-          data={filtered}
-          keyExtractor={(p) => p.id}
-          page={page}
-          totalPages={totalPages}
-          onPageChange={setPage}
-          loading={loading}
-        />
-      </div>
-
-      {/* Create/Edit Modal */}
-      <Modal
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        title={editingProduct ? "Modifier le produit" : "Nouveau produit"}
-      >
-        <div className="space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-text-secondary mb-1">Nom</label>
+        <label className="field">
+          Catégorie
+          <input name="category" list="categories" defaultValue={product?.category} required maxLength={100} />
+          <datalist id="categories">
+            {categories.map((category) => (
+              <option key={category} value={category} />
+            ))}
+          </datalist>
+        </label>
+        {product && (
+          <label className="flex min-h-11 items-center gap-3 font-semibold">
             <input
-              type="text"
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              className="w-full px-3 py-2 text-sm bg-surface border border-border rounded-lg text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/30"
-              placeholder="Nom du produit"
+              name="active"
+              type="checkbox"
+              defaultChecked={product.isActive}
+              className="size-5 accent-accent"
             />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-text-secondary mb-1">Description</label>
-            <textarea
-              value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
-              className="w-full px-3 py-2 text-sm bg-surface border border-border rounded-lg text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/30 resize-none"
-              rows={3}
-              placeholder="Description..."
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-text-secondary mb-1">Prix (FCFA)</label>
-              <input
-                type="number"
-                value={form.price}
-                onChange={(e) => setForm({ ...form, price: Number(e.target.value) })}
-                className="w-full px-3 py-2 text-sm bg-surface border border-border rounded-lg text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/30"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-text-secondary mb-1">Stock</label>
-              <input
-                type="number"
-                value={form.stock}
-                onChange={(e) => setForm({ ...form, stock: Number(e.target.value) })}
-                className="w-full px-3 py-2 text-sm bg-surface border border-border rounded-lg text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/30"
-              />
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-text-secondary mb-1">Catégorie</label>
-              <select
-                value={form.category}
-                onChange={(e) => setForm({ ...form, category: e.target.value })}
-                className="w-full px-3 py-2 text-sm bg-surface border border-border rounded-lg text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/30"
-              >
-                {categories.map((cat) => (
-                  <option key={cat} value={cat}>{cat}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-text-secondary mb-1">Statut</label>
-              <select
-                value={form.status}
-                onChange={(e) => setForm({ ...form, status: e.target.value as ProductStatus })}
-                className="w-full px-3 py-2 text-sm bg-surface border border-border rounded-lg text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/30"
-              >
-                <option value="active">Actif</option>
-                <option value="inactive">Inactif</option>
-                <option value="draft">Brouillon</option>
-              </select>
-            </div>
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              onClick={() => setModalOpen(false)}
-              className="px-4 py-2 text-sm text-text-secondary hover:text-text-primary transition-colors"
-            >
-              Annuler
-            </button>
-            <button
-              onClick={handleSave}
-              className="px-4 py-2 bg-accent hover:bg-accent/90 text-white text-sm font-medium rounded-lg transition-colors"
-            >
-              {editingProduct ? "Enregistrer" : "Créer"}
-            </button>
-          </div>
+            En vente
+          </label>
+        )}
+        <ErrorNote message={error} />
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className="btn" onClick={onClose}>
+            Fermer sans enregistrer
+          </button>
+          <button className="btn btn-main" disabled={busy}>
+            {busy ? "Enregistrement…" : "Enregistrer"}
+          </button>
         </div>
-      </Modal>
+      </form>
+    </Dialog>
+  );
+}
 
-      {/* Delete confirmation */}
-      <Modal
-        open={confirmDelete !== null}
-        onClose={() => setConfirmDelete(null)}
-        title="Confirmer la suppression"
-        size="sm"
-      >
-        <p className="text-sm text-text-secondary mb-4">
-          Êtes-vous sûr de vouloir supprimer ce produit ? Cette action est irréversible.
-        </p>
-        <div className="flex justify-end gap-2">
-          <button
-            onClick={() => setConfirmDelete(null)}
-            className="px-4 py-2 text-sm text-text-secondary hover:text-text-primary transition-colors"
-          >
-            Annuler
+function DeleteDialog({ product, onClose, onDone }: { product: Product; onClose: () => void; onDone: () => void }) {
+  const { busy, error, run } = useAction();
+  return (
+    <Dialog title="Supprimer ce produit ?" onClose={onClose}>
+      <p>
+        <strong>{product.name}</strong> disparaîtra du catalogue, sans retour possible. Les commandes déjà passées gardent
+        son nom et son prix.
+      </p>
+      <ErrorNote message={error} />
+      <div className="flex flex-wrap justify-end gap-2">
+        <button className="btn" onClick={onClose}>
+          Garder le produit
+        </button>
+        <button
+          className="btn btn-danger"
+          disabled={busy}
+          onClick={() => run(() => products.remove(product.id), onDone)}
+        >
+          {busy ? "Suppression…" : "Supprimer"}
+        </button>
+      </div>
+    </Dialog>
+  );
+}
+
+export default function ProductsPage({ user }: { user: User }) {
+  const [page, setPage] = useState(1);
+  const [typed, setTyped] = useState("");
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("");
+  const [form, setForm] = useState<{ product?: Product } | null>(null);
+  const [deleting, setDeleting] = useState<Product | null>(null);
+  const remote = useRemote(() => products.list({ page, search, category }), [page, search, category]);
+  const categories = remote.data?.categories ?? [];
+
+  // Une demande quand la saisie s'arrête, pas une par lettre.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(typed.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [typed]);
+
+  const columns: Column<Product>[] = [
+    { header: "Produit", cell: (p) => <span className="font-medium">{p.name}</span> },
+    { header: "Catégorie", cell: (p) => p.category },
+    {
+      header: "État",
+      cell: (p) => (p.isActive ? <Badge tone="ok">En vente</Badge> : <Badge tone="quiet">Retiré</Badge>),
+    },
+    {
+      header: "Stock",
+      align: "right",
+      cell: (p) => {
+        if (p.stock === 0) return <Badge tone="danger">Épuisé</Badge>;
+        return p.stock <= LOW_STOCK ? <Badge tone="wait">{`Plus que ${p.stock}`}</Badge> : count(p.stock);
+      },
+    },
+    {
+      header: "Prix",
+      align: "right",
+      cell: (p) => <span className="font-medium">{money(p.price, p.currency)}</span>,
+    },
+  ];
+  if (user.isAdmin) {
+    columns.push({
+      header: "Actions",
+      align: "right",
+      cell: (p) => (
+        <span className="inline-flex">
+          <button className="btn btn-icon" aria-label={`Modifier ${p.name}`} onClick={() => setForm({ product: p })}>
+            <PencilSimple size={20} />
           </button>
           <button
-            onClick={() => confirmDelete && handleDelete(confirmDelete)}
-            className="px-4 py-2 bg-danger hover:bg-danger/90 text-white text-sm font-medium rounded-lg transition-colors"
+            className="btn btn-icon text-danger"
+            aria-label={`Supprimer ${p.name}`}
+            onClick={() => setDeleting(p)}
           >
-            Supprimer
+            <TrashSimple size={20} />
           </button>
-        </div>
-      </Modal>
-    </PageContainer>
+        </span>
+      ),
+    });
+  }
+
+  const filtered = search || category;
+  return (
+    <>
+      <PageHeader title="Produits" note={remote.data && `${count(remote.data.total)} ${filtered ? "trouvés" : "au catalogue"}`}>
+        {user.isAdmin && (
+          <button className="btn btn-main" onClick={() => setForm({})}>
+            <Plus size={18} weight="bold" aria-hidden />
+            Ajouter un produit
+          </button>
+        )}
+      </PageHeader>
+
+      <div className="grid gap-4 sm:grid-cols-[1fr_15rem]">
+        <label className="field">
+          Rechercher un produit
+          <input type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Nom du produit" />
+        </label>
+        <label className="field">
+          Catégorie
+          <select
+            value={category}
+            onChange={(e) => {
+              setCategory(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="">Toutes</option>
+            {(category && !categories.includes(category) ? [category, ...categories] : categories).map((name) => (
+              <option key={name}>{name}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <DataTable
+        caption="Produits"
+        columns={columns}
+        remote={remote}
+        page={page}
+        onPageChange={setPage}
+        empty={filtered ? "Aucun produit ne correspond à cette recherche." : "Le catalogue est vide."}
+      />
+      {form && (
+        <ProductForm
+          product={form.product}
+          categories={categories}
+          onClose={() => setForm(null)}
+          onDone={() => {
+            setForm(null);
+            remote.reload();
+          }}
+        />
+      )}
+      {deleting && (
+        <DeleteDialog
+          product={deleting}
+          onClose={() => setDeleting(null)}
+          onDone={() => {
+            setDeleting(null);
+            remote.reload();
+          }}
+        />
+      )}
+    </>
   );
 }
