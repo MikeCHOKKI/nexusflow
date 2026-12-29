@@ -8,7 +8,10 @@ import (
 	"net/url"
 )
 
-var errOrderNotFound = errors.New("order not found")
+var (
+	errOrderNotFound = errors.New("order not found")
+	errOrderClosed   = errors.New("order is closed")
+)
 
 type orderInfo struct {
 	ID          string  `json:"id"`
@@ -23,7 +26,7 @@ func (h *OrderHandler) findOwn(orderID, userID string) (*orderInfo, error) {
 		return nil, errOrderNotFound
 	}
 	query := url.Values{"user_id": {userID}}
-	resp, err := http.Get(h.restURL("/orders/" + url.PathEscape(orderID) + "?" + query.Encode()))
+	resp, err := orderHTTP.Get(h.restURL("/orders/" + url.PathEscape(orderID) + "?" + query.Encode()))
 	if err != nil {
 		return nil, err
 	}
@@ -42,4 +45,38 @@ func (h *OrderHandler) findOwn(orderID, userID string) (*orderInfo, error) {
 		return nil, err
 	}
 	return &result.Data, nil
+}
+
+// recordPayment links an order to its payment. It tells whether this call made
+// the link: calling it again changes nothing.
+func (h *OrderHandler) recordPayment(orderID, paymentID string) (changed bool, err error) {
+	return h.tellOrder(orderID, "payment", paymentID)
+}
+
+// recordRefund marks an order as refunded.
+func (h *OrderHandler) recordRefund(orderID, paymentID string) error {
+	_, err := h.tellOrder(orderID, "refund", paymentID)
+	return err
+}
+
+func (h *OrderHandler) tellOrder(orderID, action, paymentID string) (bool, error) {
+	resp, err := h.send(http.MethodPut, "/orders/"+url.PathEscape(orderID)+"/"+action, map[string]string{"payment_id": paymentID})
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusConflict:
+		return false, errOrderClosed
+	default:
+		return false, fmt.Errorf("unexpected status %d", resp.StatusCode)
+	}
+	var result struct {
+		Data struct {
+			Changed bool `json:"changed"`
+		} `json:"data"`
+	}
+	err = json.NewDecoder(resp.Body).Decode(&result)
+	return result.Data.Changed, err
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/MikeCHOKKI/nexusflow/api-gateway/internal/middleware"
 	"github.com/gorilla/mux"
@@ -35,6 +36,23 @@ func (h *OrderHandler) restURL(path string) string {
 	return fmt.Sprintf("http://%s%s", h.orderAddr, path)
 }
 
+// orderHTTP leaves the order service the time to wait for the catalog (5 s).
+var orderHTTP = &http.Client{Timeout: 8 * time.Second}
+
+// send calls the order service with a JSON body.
+func (h *OrderHandler) send(method, path string, body any) (*http.Response, error) {
+	data, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequest(method, h.restURL(path), bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return orderHTTP.Do(req)
+}
+
 // POST /api/v1/orders
 func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	// Seuls le produit et la quantité sont transmis : le nom, le prix et la
@@ -51,16 +69,15 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	data, _ := json.Marshal(map[string]interface{}{
+	resp, err := h.send(http.MethodPost, "/orders", map[string]interface{}{
 		"items":            body.Items,
 		"shipping_address": body.ShippingAddress,
 		"user_id":          middleware.UserIDFromContext(r.Context()),
 		"customer_email":   middleware.UserEmailFromContext(r.Context()),
 		"customer_name":    middleware.UserNameFromContext(r.Context()),
 	})
-	resp, err := http.Post(h.restURL("/orders"), "application/json", bytes.NewReader(data))
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to create order: "+err.Error())
+		writeError(w, http.StatusBadGateway, "order service unavailable: "+err.Error())
 		return
 	}
 	defer resp.Body.Close()
@@ -84,7 +101,7 @@ func (h *OrderHandler) GetOrder(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *OrderHandler) get(w http.ResponseWriter, path string) {
-	resp, err := http.Get(h.restURL(path))
+	resp, err := orderHTTP.Get(h.restURL(path))
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "order service unavailable: "+err.Error())
 		return
@@ -129,13 +146,9 @@ func (h *OrderHandler) UpdateOrderStatus(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	data, _ := json.Marshal(body)
-	req, _ := http.NewRequest(http.MethodPut, h.restURL("/orders/"+url.PathEscape(id)+"/status"), bytes.NewReader(data))
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := h.send(http.MethodPut, "/orders/"+url.PathEscape(id)+"/status", body)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to update order status: "+err.Error())
+		writeError(w, http.StatusBadGateway, "order service unavailable: "+err.Error())
 		return
 	}
 	defer resp.Body.Close()

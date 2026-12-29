@@ -31,14 +31,16 @@ INSERT INTO catalog.products (id, name, description, price, currency, category, 
 ON CONFLICT (id) DO NOTHING;
 
 -- ─── Orders ──────────────────────────────────────────────────
-INSERT INTO orders.orders (id, user_id, total_amount, currency, status, shipping_address)
+INSERT INTO orders.orders (id, user_id, total_amount, currency, status, shipping_address, payment_id)
 VALUES
     ('c0000000-0000-0000-0000-000000000001',
      'a0000000-0000-0000-0000-000000000002',
-     525000, 'XOF', 'delivered', 'Cotonou, Bénin — Quartier Haie Vive'),
+     525000, 'XOF', 'delivered', 'Cotonou, Bénin — Quartier Haie Vive',
+     'd0000000-0000-0000-0000-000000000001'),
     ('c0000000-0000-0000-0000-000000000002',
      'a0000000-0000-0000-0000-000000000003',
-     850000, 'XOF', 'processing', 'Dakar, Sénégal — Sacré Cœur 3')
+     850000, 'XOF', 'processing', 'Dakar, Sénégal — Sacré Cœur 3',
+     'd0000000-0000-0000-0000-000000000002')
 ON CONFLICT (id) DO NOTHING;
 
 -- Identifiants fixes : sans eux, relancer le script dupliquait les articles.

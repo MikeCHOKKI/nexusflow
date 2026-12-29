@@ -103,7 +103,7 @@ Chaque service est autonome, dockerisé, et communique via des protocoles léger
 | **User Service** | Go | `:50051` | gRPC | Auth, CRUD utilisateurs, JWT |
 | **Catalog Service** | Python | `:50052` | gRPC | Gestion produits, catégories, stock |
 | **Order Service** | PHP | `:50053` | HTTP + Redis Pub | Commandes, workflow, événements Redis |
-| **Payment Service** | Go | `:50054` | gRPC | Stub paiement (Wave, OM, MTN, Visa, Mastercard) |
+| **Payment Service** | Go | `:50054` | gRPC | Paiements simulés, enregistrés dans PostgreSQL |
 | **Notification** | Python | `:50055` | Redis Sub | Emails HTML via MailHog |
 | **Frontend** | React/TS | `:3000` | HTTP REST | Dashboard admin, visualisation temps réel |
 
@@ -295,7 +295,7 @@ make test
 # Tester un seul service
 make test-service-user
 
-# Vérifier les règles de sécurité de l'extérieur, sur une pile démarrée
+# Vérifier la sécurité et les paiements de l'extérieur, sur une pile démarrée
 make e2e
 
 # Vérifier le format du code Go

@@ -21,9 +21,8 @@ build: ## Construit toutes les images
 proto: ## Régénère le code Go partagé depuis les fichiers .proto
 	docker build -f protos/Dockerfile --output type=local,dest=protos/gen/go/nexusflow .
 
-migrate: ## Applique une migration : make migrate FILE=002_customer_email.sql
-	@test -n "$(FILE)" || (echo "Précisez FILE=<fichier de db/migrations>" && exit 1)
-	docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -f /db/migrations/$(FILE)'
+migrate: ## Rejoue les migrations de la base (fait aussi par make up)
+	docker compose run --rm migrate
 
 seed: ## Charge les données d'exemple (sans doublon si relancé)
 	docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -f /db/seeds/seed.sql'
@@ -41,9 +40,9 @@ test-%:
 smoke: ## Charge les données d'exemple et vérifie une pile déjà démarrée
 	./scripts/smoke.sh
 
-e2e: ## Vérifie les règles de sécurité sur une pile déjà démarrée
+e2e: ## Vérifie la sécurité et les paiements sur une pile déjà démarrée
 	docker run --rm --network host -e API="http://localhost:$${GATEWAY_PORT:-8080}" \
-		-v "$(CURDIR)/tests/e2e":/e2e:ro python:3.12-slim python /e2e/test_security.py
+		-v "$(CURDIR)/tests/e2e":/e2e:ro python:3.12-slim python -m unittest discover -v -s /e2e
 
 lint: ## Vérifie le format du code Go
 	@out=$$(docker run --rm -v "$(CURDIR)":/src:ro -w /src golang:1.22-alpine gofmt -l api-gateway service-user service-payment); \

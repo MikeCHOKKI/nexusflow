@@ -2,6 +2,7 @@ package grpc
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"google.golang.org/grpc/codes"
@@ -9,7 +10,12 @@ import (
 
 	nexusflow "github.com/MikeCHOKKI/nexusflow/protos/gen/go/nexusflow"
 	"github.com/MikeCHOKKI/nexusflow/service-payment/internal/payment"
+	"github.com/MikeCHOKKI/nexusflow/service-payment/internal/payment/paymenttest"
 )
+
+func newService() *payment.Service {
+	return payment.NewService(&paymenttest.Store{}, &paymenttest.Provider{})
+}
 
 func validRequest() *nexusflow.ProcessPaymentRequest {
 	return &nexusflow.ProcessPaymentRequest{
@@ -19,7 +25,7 @@ func validRequest() *nexusflow.ProcessPaymentRequest {
 }
 
 func TestProcessPaymentRejectsInvalidInput(t *testing.T) {
-	srv := NewPaymentServer(payment.NewStubProvider(nil))
+	srv := NewPaymentServer(newService())
 	cases := map[string]func(*nexusflow.ProcessPaymentRequest){
 		"sans commande":          func(r *nexusflow.ProcessPaymentRequest) { r.OrderId = "" },
 		"sans client":            func(r *nexusflow.ProcessPaymentRequest) { r.UserId = "" },
@@ -41,11 +47,13 @@ func TestProcessPaymentRejectsInvalidInput(t *testing.T) {
 
 func TestPaymentCanBeReadBackAndListed(t *testing.T) {
 	ctx := context.Background()
-	srv := NewPaymentServer(payment.NewStubProvider(nil))
+	srv := NewPaymentServer(newService())
 
 	var last *nexusflow.Payment
 	for i := 0; i < 3; i++ {
-		resp, err := srv.ProcessPayment(ctx, validRequest())
+		req := validRequest()
+		req.OrderId = fmt.Sprintf("commande-%d", i)
+		resp, err := srv.ProcessPayment(ctx, req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -70,7 +78,7 @@ func TestPaymentCanBeReadBackAndListed(t *testing.T) {
 }
 
 func TestGetUnknownPayment(t *testing.T) {
-	srv := NewPaymentServer(payment.NewStubProvider(nil))
+	srv := NewPaymentServer(newService())
 	_, err := srv.GetPayment(context.Background(), &nexusflow.GetPaymentRequest{Id: "inconnu"})
 	if status.Code(err) != codes.NotFound {
 		t.Errorf("erreur %v, attendu NotFound", err)
@@ -79,10 +87,10 @@ func TestGetUnknownPayment(t *testing.T) {
 
 func TestListPaymentsOfOneUser(t *testing.T) {
 	ctx := context.Background()
-	srv := NewPaymentServer(payment.NewStubProvider(nil))
+	srv := NewPaymentServer(newService())
 	for _, user := range []string{"alice", "bob"} {
 		req := validRequest()
-		req.UserId = user
+		req.UserId, req.OrderId = user, "commande-"+user
 		if _, err := srv.ProcessPayment(ctx, req); err != nil {
 			t.Fatal(err)
 		}
@@ -94,5 +102,24 @@ func TestListPaymentsOfOneUser(t *testing.T) {
 	}
 	if len(page.Payments) != 1 || page.Payments[0].UserId != "bob" || page.Pagination.Total != 1 {
 		t.Errorf("paiements de bob : %v", page)
+	}
+}
+
+func TestRefundErrors(t *testing.T) {
+	ctx := context.Background()
+	srv := NewPaymentServer(payment.NewService(&paymenttest.Store{}, &paymenttest.Provider{Refuse: true}))
+	refused, err := srv.ProcessPayment(ctx, validRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]codes.Code{
+		"":                 codes.InvalidArgument,
+		"inconnu":          codes.NotFound,
+		refused.Payment.Id: codes.FailedPrecondition,
+	} {
+		_, err := srv.RefundPayment(ctx, &nexusflow.RefundPaymentRequest{PaymentId: id})
+		if status.Code(err) != want {
+			t.Errorf("remboursement de %q : %v, attendu %v", id, err, want)
+		}
 	}
 }

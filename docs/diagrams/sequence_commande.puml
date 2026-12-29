@@ -117,22 +117,24 @@ FE -> GW: 34. POST /api/v1/payments {order_id, method}
 
 GW -> PS: 35. gRPC ProcessPayment(orderId, userId, amount, currency, method)
 PS -> PS: 36. Valide les champs requis
+PS -> PG: 36b. INSERT payment (processing), un seul par commande
 PS -> PS: 37. Simule délai 50-200ms
 PS -> PS: 38. Tirage aléatoire : 90% succès / 10% échec
 PS -> PS: 39. Génère ref "PROV-{nano}-{rand}"
-PS -> RD: 40. SAVE Payment {id, status, ref...}
+PS -> PG: 40. UPDATE payment (status, transaction_ref)
 PS --> GW: 41. PaymentResponse {payment, message}
 
 alt Paiement réussi
+  GW -> OS: 41b. PUT /orders/{id}/payment (commande confirmée)
   GW --> FE: 42a. 200 {status:"completed", transaction_ref}
   FE -> Client: 43a. "Paiement accepté ✓"
-  PS -> RD: 44a. PUBLISH payment.received {orderId, paymentId, amount}
+  GW -> RD: 44a. PUBLISH payment.received {orderId, paymentId, amount}
   note right of RD: Canal: nexusflow:notifications
 
 else Paiement échoué
-  GW --> FE: 42b. 402 {status:"failed", message}
+  GW --> FE: 42b. 200 {status:"failed", message}
   FE -> Client: 43b. "Paiement refusé ✗"
-  PS -> RD: 44b. PUBLISH payment.failed {orderId, reason}
+  GW -> RD: 44b. PUBLISH payment.failed {orderId, reason}
   note right of RD: Canal: nexusflow:notifications
 end
 

@@ -182,8 +182,8 @@ package "Domaine Paiement" #F3E5F5 {
   Payment --> PaymentMethod : méthode
   Payment --> PaymentStatus : statut
   note right of Payment
-    Stocké dans : Redis (Hash)
-    Fallback : mémoire in-memory
+    Stocké dans : PostgreSQL (payments.payments)
+    Un seul paiement actif par commande
     Service : Payment Service (Go)
     Protocole : gRPC :50054
     Stub : 90% succès / 10% échec
