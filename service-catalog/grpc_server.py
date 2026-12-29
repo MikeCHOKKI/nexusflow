@@ -192,21 +192,21 @@ class CatalogServiceServicer(catalog_pb2_grpc.CatalogServiceServicer):
         self,
         request: catalog_pb2.DeleteProductRequest,
         context: grpc_aio.ServicerContext,
-    ) -> catalog_pb2.Empty:
+    ) -> common_pb2.Empty:
         try:
             deleted = await db.delete_product(request.id)
             if not deleted:
                 context.set_code(grpc.StatusCode.NOT_FOUND)
                 context.set_details(f"Product {request.id} not found")
-                return catalog_pb2.Empty()
+                return common_pb2.Empty()
 
             await cache.invalidate_product(request.id)
-            return catalog_pb2.Empty()
+            return common_pb2.Empty()
         except Exception as exc:
             logger.error("gRPC DeleteProduct failed: %s", exc)
             context.set_code(grpc.StatusCode.INTERNAL)
             context.set_details(str(exc))
-            return catalog_pb2.Empty()
+            return common_pb2.Empty()
 
 
 # ── Lancement du serveur ────────────────────────────────────────
