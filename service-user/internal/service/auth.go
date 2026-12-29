@@ -19,16 +19,16 @@ const (
 
 // AuthService regroupe les opérations d'authentification et de gestion des tokens.
 type AuthService struct {
-	db    *db.Postgres
-	redis *db.RedisClient
+	db     *db.Postgres
+	redis  *db.RedisClient
 	secret []byte
 }
 
 // NewAuthService crée un nouveau service d'authentification.
 func NewAuthService(database *db.Postgres, redisClient *db.RedisClient, jwtSecret string) *AuthService {
 	return &AuthService{
-		db:    database,
-		redis: redisClient,
+		db:     database,
+		redis:  redisClient,
 		secret: []byte(jwtSecret),
 	}
 }

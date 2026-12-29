@@ -8,7 +8,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	nexusflow "github.com/MikeCHOKKI/nexusflow/service-user/gen"
+	nexusflow "github.com/MikeCHOKKI/nexusflow/protos/gen/go/nexusflow"
 	"github.com/MikeCHOKKI/nexusflow/service-user/internal/db"
 	"github.com/MikeCHOKKI/nexusflow/service-user/internal/model"
 	"github.com/MikeCHOKKI/nexusflow/service-user/internal/service"
@@ -199,5 +199,3 @@ func modelToProto(u *model.User) *nexusflow.User {
 		},
 	}
 }
-
-

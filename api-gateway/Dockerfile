@@ -2,19 +2,20 @@
 FROM golang:1.22-alpine AS builder
 WORKDIR /app
 
-# Cache dependencies
+# Code gRPC partagé, requis par la directive replace de go.mod
+COPY protos/gen/go/ ./protos/gen/go/
+
+# Dépendances, mises en cache tant que go.mod ne change pas
 COPY api-gateway/go.mod api-gateway/go.sum ./api-gateway/
 WORKDIR /app/api-gateway
 RUN go mod download
 
-# Proto stubs (shared)
-WORKDIR /app
-COPY protos/gen/go/ ./protos/gen/go/
-
-# Build service
-COPY api-gateway/ ./api-gateway/
-WORKDIR /app/api-gateway
+COPY api-gateway/ ./
 RUN CGO_ENABLED=0 go build -o /gateway ./cmd/server
+
+# Tests : docker build --target test (étape ignorée par les builds normaux)
+FROM builder AS test
+RUN go vet ./... && go test ./...
 
 # Runtime
 FROM alpine:3.19

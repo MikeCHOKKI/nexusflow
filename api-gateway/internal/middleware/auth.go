@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"strings"
 
-	pb "github.com/MikeCHOKKI/nexusflow/api-gateway/gen"
 	"github.com/MikeCHOKKI/nexusflow/api-gateway/internal/client"
+	pb "github.com/MikeCHOKKI/nexusflow/protos/gen/go/nexusflow"
 	"google.golang.org/grpc/metadata"
 )
 

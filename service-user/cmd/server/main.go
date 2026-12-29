@@ -10,7 +10,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
 
-	nexusflow "github.com/MikeCHOKKI/nexusflow/service-user/gen"
+	nexusflow "github.com/MikeCHOKKI/nexusflow/protos/gen/go/nexusflow"
 	"github.com/MikeCHOKKI/nexusflow/service-user/internal/config"
 	"github.com/MikeCHOKKI/nexusflow/service-user/internal/db"
 	grpcserver "github.com/MikeCHOKKI/nexusflow/service-user/internal/grpc"

@@ -10,7 +10,7 @@ import (
 
 	"github.com/MikeCHOKKI/nexusflow/api-gateway/internal/client"
 	"github.com/MikeCHOKKI/nexusflow/api-gateway/internal/middleware"
-	pb "github.com/MikeCHOKKI/nexusflow/api-gateway/gen"
+	pb "github.com/MikeCHOKKI/nexusflow/protos/gen/go/nexusflow"
 	"github.com/gorilla/mux"
 	"github.com/redis/go-redis/v9"
 )
@@ -64,16 +64,16 @@ func (h *PaymentHandler) ProcessPayment(w http.ResponseWriter, r *http.Request) 
 		p := resp.GetPayment()
 		userName := middleware.UserNameFromContext(r.Context())
 		eventData := map[string]interface{}{
-			"order_id":        p.OrderId,
-			"payment_id":      p.Id,
-			"user_id":         userID,
-			"customer_email":  userEmail,
-			"customer_name":   userName,
-			"amount":          p.Amount,
-			"currency":        p.Currency,
-			"payment_method":  body.Method,
-			"transaction_id":  p.TransactionRef,
-			"status":          p.Status.String(),
+			"order_id":       p.OrderId,
+			"payment_id":     p.Id,
+			"user_id":        userID,
+			"customer_email": userEmail,
+			"customer_name":  userName,
+			"amount":         p.Amount,
+			"currency":       p.Currency,
+			"payment_method": body.Method,
+			"transaction_id": p.TransactionRef,
+			"status":         p.Status.String(),
 		}
 
 		payload := map[string]interface{}{
