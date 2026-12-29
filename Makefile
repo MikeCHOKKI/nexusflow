@@ -1,6 +1,6 @@
 SERVICES := api-gateway service-user service-payment service-catalog service-notify service-order
 
-.PHONY: help up down build proto migrate seed demo test test-frontend smoke lint logs ps restart
+.PHONY: help up down build proto migrate seed demo test test-frontend smoke e2e lint logs ps restart clean
 
 help: ## Affiche cette aide
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | \
@@ -11,6 +11,9 @@ up: ## Démarre tous les services
 
 down: ## Arrête tous les services
 	docker compose down
+
+clean: ## Remet à zéro : supprime conteneurs, images et BASE DE DONNÉES de NexusFlow
+	docker compose down --volumes --rmi local --remove-orphans
 
 build: ## Construit toutes les images
 	docker compose build
@@ -37,6 +40,10 @@ test-%:
 
 smoke: ## Charge les données d'exemple et vérifie une pile déjà démarrée
 	./scripts/smoke.sh
+
+e2e: ## Vérifie les règles de sécurité sur une pile déjà démarrée
+	docker run --rm --network host -e API="http://localhost:$${GATEWAY_PORT:-8080}" \
+		-v "$(CURDIR)/tests/e2e":/e2e:ro python:3.12-slim python /e2e/test_security.py
 
 lint: ## Vérifie le format du code Go
 	@out=$$(docker run --rm -v "$(CURDIR)":/src:ro -w /src golang:1.22-alpine gofmt -l api-gateway service-user service-payment); \

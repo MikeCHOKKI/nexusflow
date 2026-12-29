@@ -4,6 +4,8 @@ Utilise aiosmtplib pour l'envoi SMTP asynchrone (via MailHog en dev)
 et logge les notifications pour les autres canaux.
 """
 
+from html import escape
+
 import aiosmtplib
 from email.message import EmailMessage
 
@@ -77,7 +79,22 @@ def format_email(template_name: str, data: dict) -> str:
     tpl = TEMPLATE_MAP.get(template_name)
     if tpl is None:
         raise ValueError(f"Template inconnu : {template_name}")
-    return tpl(data)
+    return tpl(escape_html(data))
+
+
+def escape_html(value):
+    """Neutralise le HTML dans toutes les chaînes d'un événement.
+
+    Le nom du client et celui des produits sont saisis librement : sans cela, on
+    pourrait glisser un faux lien dans un e-mail envoyé par la boutique.
+    """
+    if isinstance(value, str):
+        return escape(value)
+    if isinstance(value, dict):
+        return {key: escape_html(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [escape_html(item) for item in value]
+    return value
 
 
 async def send_notification(
@@ -99,7 +116,7 @@ async def send_notification(
         extra={
             "channel": channel,
             "title": title,
-            "message": message,
+            "content": message,  # « message » est réservé par logging
             "webhook": webhook_url or "none",
         },
     )

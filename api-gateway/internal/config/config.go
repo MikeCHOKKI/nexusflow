@@ -15,6 +15,7 @@ type Config struct {
 	PaymentServiceAddr string
 	JWTSecret          string
 	RedisURL           string
+	TrustedProxy       string // nom du proxy autorisé à transmettre l'adresse du client
 }
 
 // Load reads configuration from environment variables with defaults.
@@ -27,6 +28,7 @@ func Load() *Config {
 		PaymentServiceAddr: getEnv("PAYMENT_SERVICE_ADDR", "localhost:50054"),
 		JWTSecret:          getEnv("JWT_SECRET", "change-me-in-production"),
 		RedisURL:           getEnv("REDIS_URL", "redis://localhost:6379"),
+		TrustedProxy:       getEnv("TRUSTED_PROXY", ""),
 	}
 }
 

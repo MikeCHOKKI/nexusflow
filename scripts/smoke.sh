@@ -42,4 +42,4 @@ for email in admin@nexusflow.local alice@example.com; do
 done
 echo "→ Lecture du catalogue"
 retry has_product
-echo "✓ NexusFlow répond : http://localhost:3000"
+echo "✓ NexusFlow répond : http://localhost:${FRONTEND_PORT:-3000}"

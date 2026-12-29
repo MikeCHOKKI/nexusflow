@@ -29,6 +29,13 @@ class FakeDB:
     async def get_product(self, product_id):
         return PRODUCT if product_id == "p1" else None
 
+    async def update_product(self, product_id, data):
+        self.updated = data
+        return {**PRODUCT, **data}
+
+    async def delete_product(self, product_id):
+        return product_id == "p1"
+
     async def list_products(self, **kwargs):
         self.list_args = kwargs
         return [PRODUCT], 1
@@ -90,3 +97,21 @@ async def test_taille_de_page_bornee(servicer, db, asked, used):
     await servicer.ListProducts(catalog_pb2.ListProductsRequest(limit=asked), FakeContext())
     assert db.list_args["limit"] == used
     assert db.list_args["page"] == 1
+
+
+async def test_modification_partielle(servicer, db):
+    context = FakeContext()
+    product = await servicer.UpdateProduct(
+        catalog_pb2.UpdateProductRequest(id="p1", price=60000), context
+    )
+    assert context.code is None
+    assert product.price == 60000
+    assert db.updated == {"price": 60000}, "les champs absents ne doivent pas être écrasés"
+
+
+async def test_suppression(servicer):
+    context = FakeContext()
+    await servicer.DeleteProduct(catalog_pb2.DeleteProductRequest(id="p1"), context)
+    assert context.code is None
+    await servicer.DeleteProduct(catalog_pb2.DeleteProductRequest(id="absent"), context)
+    assert context.code == grpc.StatusCode.NOT_FOUND

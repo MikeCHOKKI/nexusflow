@@ -56,9 +56,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 
 // ─── Routing ──────────────────────────────────────────────────
 try {
-    $router = new NexusFlow\Router();
+    $router = new NexusFlow\Router(new NexusFlow\OrderService(
+        NexusFlow\Database::getInstance(),
+        new NexusFlow\RedisPubSub(),
+        new NexusFlow\CatalogClient($config['services']['catalog']['url']),
+    ));
     $router->dispatch($_SERVER['REQUEST_METHOD'], $_SERVER['REQUEST_URI']);
+} catch (NexusFlow\OrderException $e) {
+    json_response(null, $e->getMessage(), $e->httpStatus);
 } catch (\Throwable $e) {
+    error_log((string) $e);
     http_response_code(500);
     header('Content-Type: application/json; charset=utf-8');
 

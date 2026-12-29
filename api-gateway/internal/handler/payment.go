@@ -4,6 +4,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -19,10 +20,11 @@ import (
 type PaymentHandler struct {
 	clients *client.Clients
 	rdb     *redis.Client
+	orders  *OrderHandler
 }
 
-func NewPaymentHandler(clients *client.Clients, rdb *redis.Client) *PaymentHandler {
-	return &PaymentHandler{clients: clients, rdb: rdb}
+func NewPaymentHandler(clients *client.Clients, rdb *redis.Client, orderAddr string) *PaymentHandler {
+	return &PaymentHandler{clients: clients, rdb: rdb, orders: NewOrderHandler(orderAddr)}
 }
 
 // POST /api/v1/payments
@@ -31,10 +33,8 @@ func (h *PaymentHandler) ProcessPayment(w http.ResponseWriter, r *http.Request) 
 	userEmail := middleware.UserEmailFromContext(r.Context())
 
 	var body struct {
-		OrderID  string  `json:"order_id"`
-		Amount   float64 `json:"amount"`
-		Currency string  `json:"currency"`
-		Method   string  `json:"method"`
+		OrderID string `json:"order_id"`
+		Method  string `json:"method"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
@@ -47,11 +47,26 @@ func (h *PaymentHandler) ProcessPayment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	// Le montant est celui de la commande : le client ne le choisit pas.
+	order, err := h.orders.findOwn(body.OrderID, userID)
+	if errors.Is(err, errOrderNotFound) {
+		writeError(w, http.StatusNotFound, "order not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "order service unavailable: "+err.Error())
+		return
+	}
+	if order.Status == "cancelled" || order.Status == "refunded" {
+		writeError(w, http.StatusConflict, "order is "+order.Status)
+		return
+	}
+
 	resp, err := h.clients.Payment.ProcessPayment(r.Context(), &pb.ProcessPaymentRequest{
-		OrderId:  body.OrderID,
+		OrderId:  order.ID,
 		UserId:   userID,
-		Amount:   body.Amount,
-		Currency: body.Currency,
+		Amount:   order.TotalAmount,
+		Currency: order.Currency,
 		Method:   pb.PaymentMethod(method),
 	})
 	if err != nil {
@@ -102,7 +117,12 @@ func (h *PaymentHandler) GetPayment(w http.ResponseWriter, r *http.Request) {
 		Id: id,
 	})
 	if err != nil {
-		writeError(w, http.StatusNotFound, "payment not found: "+err.Error())
+		writeError(w, http.StatusNotFound, "payment not found")
+		return
+	}
+	// Même réponse que pour un paiement inexistant : ne pas révéler qu'il existe.
+	if !middleware.IsAdmin(r.Context()) && payment.GetUserId() != middleware.UserIDFromContext(r.Context()) {
+		writeError(w, http.StatusNotFound, "payment not found")
 		return
 	}
 
@@ -120,10 +140,21 @@ func (h *PaymentHandler) ListPayments(w http.ResponseWriter, r *http.Request) {
 		status = pb.PaymentStatus(s)
 	}
 
+	// Un client ne voit que ses paiements ; un filtre vide les rendrait tous.
+	owner := ""
+	if !middleware.IsAdmin(r.Context()) {
+		owner = middleware.UserIDFromContext(r.Context())
+		if owner == "" {
+			writeError(w, http.StatusUnauthorized, "not authenticated")
+			return
+		}
+	}
+
 	resp, err := h.clients.Payment.ListPayments(r.Context(), &pb.ListPaymentsRequest{
 		Page:   int32(page),
 		Limit:  int32(limit),
 		Status: status,
+		UserId: owner,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "list payments: "+err.Error())

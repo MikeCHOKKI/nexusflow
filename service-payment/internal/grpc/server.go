@@ -107,7 +107,7 @@ func (s *PaymentServer) ListPayments(
 		statusFilter = model.PaymentStatus(req.GetStatus())
 	}
 
-	payments, total, err := s.provider.ListPayments(ctx, page, limit, statusFilter)
+	payments, total, err := s.provider.ListPayments(ctx, page, limit, statusFilter, req.GetUserId())
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "list payments: %v", err)
 	}

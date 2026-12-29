@@ -62,3 +62,21 @@ async def test_aucun_envoi_sans_adresse(sent, event):
 async def test_evenement_inconnu_ignore(sent):
     await handlers.dispatch("evenement.inconnu", {"customer_email": "alice@example.com"})
     assert sent == []
+
+
+@pytest.mark.parametrize(
+    "event, field",
+    [
+        ("order.created", "customer_name"),
+        ("order.status_changed", "new_status"),
+        ("payment.received", "customer_name"),
+        ("payment.failed", "reason"),
+    ],
+)
+async def test_html_du_client_neutralise(sent, event, field):
+    await handlers.dispatch(
+        event,
+        {"order_id": "c1", "customer_email": "a@example.com", "amount": 1, field: "<a href='http://piege'>x</a>"},
+    )
+    assert "<a href='http://piege'" not in sent[0]["body"]
+    assert "&lt;a href" in sent[0]["body"]

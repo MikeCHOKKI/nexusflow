@@ -71,5 +71,9 @@ func (c *Clients) Close() {
 func dial(addr string) (*grpc.ClientConn, error) {
 	return grpc.NewClient(addr,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		// Sans cette option, gRPC cherche aussi une configuration dans le DNS
+		// (_grpc_config.<service>). Si le DNS de la machine ne répond pas, le
+		// premier appel à chaque service attend 20 secondes.
+		grpc.WithDisableServiceConfig(),
 	)
 }

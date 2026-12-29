@@ -14,69 +14,65 @@ use PDO;
  */
 class OrderService
 {
-    private PDO $db;
-    private RedisPubSub $pubSub;
+    /** Statuts définitifs : le stock d'une commande annulée a déjà été rendu. */
+    private const FINAL_STATUSES = ['cancelled', 'refunded'];
 
-    public function __construct()
-    {
-        $this->db     = Database::getInstance();
-        $this->pubSub = new RedisPubSub();
+    public function __construct(
+        private readonly PDO $db,
+        private readonly RedisPubSub $pubSub,
+        private readonly CatalogClient $catalog,
+    ) {
     }
 
     // ─── CREATE ────────────────────────────────────────────────
 
     /**
-     * Crée une commande avec ses items et calcule les totaux.
-     *
-     * @param string $userId           UUID du client
-     * @param string $customerEmail    Email du client (pour notification)
-     * @param string $customerName     Nom du client (pour email)
-     * @param array  $items            [{product_id, product_name, quantity, unit_price}, ...]
-     * @param string $currency         Code devise (XOF, EUR, USD...)
-     * @param string $shippingAddress  Adresse de livraison
+     * Crée une commande : le stock est réservé d'abord, et le catalogue fixe les
+     * noms, les prix et la devise. Le stock est rendu si l'enregistrement échoue.
      *
      * @return array Données de la commande créée
      */
-    public function createOrder(string $userId, string $customerEmail, string $customerName, array $items, string $currency, string $shippingAddress): array
+    public function createOrder(string $userId, string $customerEmail, string $customerName, Cart $cart, string $shippingAddress): array
     {
-        // Valider les items
-        if (empty($items)) {
-            json_response(null, 'La commande doit contenir au moins un article', 400);
+        $reserved = $this->catalog->reserve($cart->toArray());
+
+        try {
+            $order = $this->insertOrder($userId, $customerEmail, $customerName, $reserved, $shippingAddress);
+        } catch (\Throwable $e) {
+            $this->catalog->release($cart->toArray());
+            throw $e;
         }
 
-        // Calculer les totaux
-        $totalAmount = 0.0;
-        $processedItems = [];
-
-        foreach ($items as $item) {
-            $quantity   = (int) ($item['quantity'] ?? 0);
-            $unitPrice  = (float) ($item['unit_price'] ?? 0);
-            $totalPrice = $quantity * $unitPrice;
-            $totalAmount += $totalPrice;
-
-            $processedItems[] = [
-                'product_id'   => $item['product_id'],
-                'product_name' => $item['product_name'] ?? 'Article',
-                'quantity'     => $quantity,
-                'unit_price'   => $unitPrice,
-                'total_price'  => $totalPrice,
-            ];
+        // Après l'enregistrement : une notification perdue n'annule pas la commande.
+        try {
+            $this->pubSub->orderCreated($order['id'], $userId, $customerEmail, $order['total_amount'], $order['currency'], $order['items'], $customerName);
+        } catch (\Throwable $e) {
+            error_log("Notification non envoyée pour la commande {$order['id']} : {$e->getMessage()}");
         }
 
-        if ($totalAmount <= 0) {
-            json_response(null, 'Le montant total doit être supérieur à zéro', 400);
-        }
+        return $order;
+    }
+
+    private function insertOrder(string $userId, string $customerEmail, string $customerName, array $reserved, string $shippingAddress): array
+    {
+        $currency = $reserved[0]['currency'];
+        $items = array_map(static fn (array $item): array => [
+            'product_id'   => $item['product_id'],
+            'product_name' => $item['name'],
+            'quantity'     => $item['quantity'],
+            'unit_price'   => $item['price'],
+            'total_price'  => $item['price'] * $item['quantity'],
+        ], $reserved);
+        $totalAmount = (float) array_sum(array_column($items, 'total_price'));
 
         $this->db->beginTransaction();
 
         try {
-            // Insérer la commande
             $stmt = $this->db->prepare(
                 "INSERT INTO orders.orders (user_id, total_amount, currency, shipping_address, customer_email, customer_name)
                  VALUES (:user_id, :total_amount, :currency, :shipping_address, :customer_email, :customer_name)
                  RETURNING id, created_at, updated_at"
             );
-
             $stmt->execute([
                 'user_id'          => $userId,
                 'total_amount'     => $totalAmount,
@@ -85,50 +81,34 @@ class OrderService
                 'customer_email'   => $customerEmail,
                 'customer_name'    => $customerName,
             ]);
-
             $order = $stmt->fetch();
-            $orderId = $order['id'];
 
-            // Insérer les items
             $itemStmt = $this->db->prepare(
                 "INSERT INTO orders.order_items (order_id, product_id, product_name, quantity, unit_price, total_price)
                  VALUES (:order_id, :product_id, :product_name, :quantity, :unit_price, :total_price)"
             );
-
-            $orderItems = [];
-            foreach ($processedItems as $pi) {
-                $itemStmt->execute([
-                    'order_id'    => $orderId,
-                    'product_id'  => $pi['product_id'],
-                    'product_name' => $pi['product_name'],
-                    'quantity'    => $pi['quantity'],
-                    'unit_price'  => $pi['unit_price'],
-                    'total_price' => $pi['total_price'],
-                ]);
-                $orderItems[] = $pi;
+            foreach ($items as $item) {
+                $itemStmt->execute(['order_id' => $order['id'], ...$item]);
             }
 
             $this->db->commit();
-
-            // Publier événement avec les articles
-            $this->pubSub->orderCreated($orderId, $userId, $customerEmail, $totalAmount, $currency, $orderItems, $customerName);
-
-            return [
-                'id'               => $orderId,
-                'user_id'          => $userId,
-                'items'            => $orderItems,
-                'total_amount'     => (float) $totalAmount,
-                'currency'         => $currency,
-                'status'           => 'pending',
-                'shipping_address' => $shippingAddress,
-                'payment_id'       => null,
-                'created_at'       => $order['created_at'],
-                'updated_at'       => $order['updated_at'],
-            ];
         } catch (\Throwable $e) {
             $this->db->rollBack();
             throw $e;
         }
+
+        return [
+            'id'               => $order['id'],
+            'user_id'          => $userId,
+            'items'            => $items,
+            'total_amount'     => $totalAmount,
+            'currency'         => $currency,
+            'status'           => 'pending',
+            'shipping_address' => $shippingAddress,
+            'payment_id'       => null,
+            'created_at'       => $order['created_at'],
+            'updated_at'       => $order['updated_at'],
+        ];
     }
 
     // ─── GET ───────────────────────────────────────────────────
@@ -300,21 +280,27 @@ class OrderService
     public function updateOrderStatus(string $id, string $status): ?array
     {
         if (!validate_order_status($status)) {
-            json_response(null, "Statut invalide : $status", 400);
+            throw new OrderException("Statut invalide : $status", 400);
         }
 
-        // Récupérer le statut actuel + email client
+        // FOR UPDATE : deux annulations simultanées rendraient le stock deux fois.
+        $this->db->beginTransaction();
         $stmt = $this->db->prepare(
-            "SELECT id, user_id, status::text, customer_email, customer_name FROM orders.orders WHERE id = :id"
+            "SELECT id, user_id, status::text, customer_email, customer_name FROM orders.orders WHERE id = :id FOR UPDATE"
         );
         $stmt->execute(['id' => $id]);
         $current = $stmt->fetch();
 
         if (!$current) {
+            $this->db->rollBack();
             return null;
         }
 
         $oldStatus      = $current['status'];
+        if (in_array($oldStatus, self::FINAL_STATUSES, true)) {
+            $this->db->rollBack();
+            throw new OrderException("Commande déjà close ($oldStatus)", 409);
+        }
         $userId         = $current['user_id'];
         $customerEmail  = $current['customer_email'] ?? '';
         $customerName   = $current['customer_name'] ?? 'Client';
@@ -336,6 +322,7 @@ class OrderService
         ]);
 
         $order = $updateStmt->fetch();
+        $this->db->commit();
 
         // Récupérer les items
         $itemStmt = $this->db->prepare(
@@ -349,8 +336,18 @@ class OrderService
         $itemStmt->execute(['order_id' => $id]);
         $order['items'] = $itemStmt->fetchAll();
 
-        // Publier événement avec les informations client
-        $this->pubSub->orderStatusChanged($id, $userId, $customerEmail, $customerName, $oldStatus, $status);
+        if ($status === 'cancelled') {
+            $this->catalog->release(array_map(static fn (array $item): array => [
+                'product_id' => $item['product_id'],
+                'quantity'   => $item['quantity'],
+            ], $order['items']));
+        }
+
+        try {
+            $this->pubSub->orderStatusChanged($id, $userId, $customerEmail, $customerName, $oldStatus, $status);
+        } catch (\Throwable $e) {
+            error_log("Notification non envoyée pour la commande $id : {$e->getMessage()}");
+        }
 
         return $order;
     }

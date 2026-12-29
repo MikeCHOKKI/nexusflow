@@ -430,6 +430,7 @@ type ListPaymentsRequest struct {
 	Page          int32                  `protobuf:"varint,1,opt,name=page,proto3" json:"page,omitempty"`
 	Limit         int32                  `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
 	Status        PaymentStatus          `protobuf:"varint,3,opt,name=status,proto3,enum=nexusflow.PaymentStatus" json:"status,omitempty"`
+	UserId        string                 `protobuf:"bytes,4,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"` // vide : tous les clients
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -483,6 +484,13 @@ func (x *ListPaymentsRequest) GetStatus() PaymentStatus {
 		return x.Status
 	}
 	return PaymentStatus_PAYMENT_STATUS_UNSPECIFIED
+}
+
+func (x *ListPaymentsRequest) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
 }
 
 type ListPaymentsResponse struct {
@@ -615,11 +623,12 @@ const file_payment_proto_rawDesc = "" +
 	"\amessage\x18\x02 \x01(\tR\amessage\">\n" +
 	"\x11GetPaymentRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
-	"\border_id\x18\x02 \x01(\tR\aorderId\"q\n" +
+	"\border_id\x18\x02 \x01(\tR\aorderId\"\x8a\x01\n" +
 	"\x13ListPaymentsRequest\x12\x12\n" +
 	"\x04page\x18\x01 \x01(\x05R\x04page\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\x05R\x05limit\x120\n" +
-	"\x06status\x18\x03 \x01(\x0e2\x18.nexusflow.PaymentStatusR\x06status\"}\n" +
+	"\x06status\x18\x03 \x01(\x0e2\x18.nexusflow.PaymentStatusR\x06status\x12\x17\n" +
+	"\auser_id\x18\x04 \x01(\tR\x06userId\"}\n" +
 	"\x14ListPaymentsResponse\x12.\n" +
 	"\bpayments\x18\x01 \x03(\v2\x12.nexusflow.PaymentR\bpayments\x125\n" +
 	"\n" +

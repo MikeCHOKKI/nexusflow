@@ -34,6 +34,10 @@ def _row_to_dict(row: asyncpg.Record) -> dict:
     return d
 
 
+class StockError(Exception):
+    """La réservation est impossible : produit absent, inactif ou épuisé."""
+
+
 class Database:
     """Gestionnaire de pool de connexions PostgreSQL."""
 
@@ -208,6 +212,47 @@ class Database:
                 product_id,
             )
             return row is not None
+
+
+    # ── Stock ───────────────────────────────────────────────────
+
+    async def reserve_stock(self, items: list[tuple[uuid.UUID, int]]) -> list[dict]:
+        """Retire du stock, tout ou rien, et retourne nom, prix et devise.
+
+        La condition ``stock >= quantité`` est dans l'UPDATE : deux commandes
+        simultanées ne peuvent pas obtenir le même dernier article. Les produits
+        sont traités dans l'ordre des identifiants pour éviter que deux
+        commandes se bloquent l'une l'autre.
+        """
+        reserved = []
+        async with self.pool.acquire() as conn, conn.transaction():  # type: ignore[union-attr]
+            for product_id, quantity in sorted(items):
+                row = await conn.fetchrow(
+                    """
+                    UPDATE catalog.products
+                    SET stock = stock - $2, updated_at = NOW()
+                    WHERE id = $1 AND is_active AND stock >= $2
+                    RETURNING id AS product_id, name, price, currency
+                    """,
+                    product_id,
+                    quantity,
+                )
+                if row is None:
+                    raise StockError(f"Produit indisponible ou stock insuffisant : {product_id}")
+                reserved.append({**_row_to_dict(row), "quantity": quantity})
+            if len({item["currency"] for item in reserved}) > 1:
+                raise StockError("Une commande ne peut pas mélanger plusieurs devises")
+        return reserved
+
+    async def release_stock(self, items: list[tuple[uuid.UUID, int]]) -> None:
+        """Remet en stock les articles d'une commande annulée ou échouée."""
+        async with self.pool.acquire() as conn, conn.transaction():  # type: ignore[union-attr]
+            for product_id, quantity in sorted(items):
+                await conn.execute(
+                    "UPDATE catalog.products SET stock = stock + $2, updated_at = NOW() WHERE id = $1",
+                    product_id,
+                    quantity,
+                )
 
 
 # Singleton

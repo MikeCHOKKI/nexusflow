@@ -50,6 +50,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: make demo
+      - name: Règles de sécurité
+        run: make e2e
       - name: Journaux en cas d'échec
         if: failure()
         run: docker compose ps -a && docker compose logs --no-color --tail 100
