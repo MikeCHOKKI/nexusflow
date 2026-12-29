@@ -1,0 +1,92 @@
+"""Comportement du service catalogue, sans base ni Redis réels."""
+
+import grpc
+import pytest
+
+import catalog_pb2
+import grpc_server
+from cache import ProductCache
+
+PRODUCT = {
+    "id": "p1",
+    "name": "Casque Audio BT",
+    "description": "Sans fil",
+    "price": 75000,
+    "currency": "XOF",
+    "category": "Audio",
+    "stock": 100,
+    "image_url": None,
+    "is_active": True,
+    "created_at": "2026-01-01",
+    "updated_at": "2026-01-01",
+}
+
+
+class FakeDB:
+    def __init__(self):
+        self.list_args = None
+
+    async def get_product(self, product_id):
+        return PRODUCT if product_id == "p1" else None
+
+    async def list_products(self, **kwargs):
+        self.list_args = kwargs
+        return [PRODUCT], 1
+
+
+class FakeContext:
+    code = None
+    details = None
+
+    def set_code(self, code):
+        self.code = code
+
+    def set_details(self, details):
+        self.details = details
+
+
+class BrokenRedis:
+    """Redis injoignable : chaque appel échoue."""
+
+    async def get(self, *_):
+        raise ConnectionError("redis indisponible")
+
+    setex = delete = get
+
+
+@pytest.fixture
+def db(monkeypatch):
+    fake = FakeDB()
+    monkeypatch.setattr(grpc_server, "db", fake)
+    return fake
+
+
+@pytest.fixture
+def servicer(db):
+    return grpc_server.CatalogServiceServicer()
+
+
+async def test_produit_lu_meme_si_redis_est_en_panne(servicer, monkeypatch):
+    cache = ProductCache()
+    cache._redis = BrokenRedis()
+    monkeypatch.setattr(grpc_server, "cache", cache)
+    context = FakeContext()
+
+    product = await servicer.GetProduct(catalog_pb2.GetProductRequest(id="p1"), context)
+
+    assert product.name == "Casque Audio BT"
+    assert product.price == 75000
+    assert context.code is None
+
+
+async def test_produit_inconnu(servicer):
+    context = FakeContext()
+    await servicer.GetProduct(catalog_pb2.GetProductRequest(id="absent"), context)
+    assert context.code == grpc.StatusCode.NOT_FOUND
+
+
+@pytest.mark.parametrize("asked, used", [(0, 20), (50, 50), (5000, 100)])
+async def test_taille_de_page_bornee(servicer, db, asked, used):
+    await servicer.ListProducts(catalog_pb2.ListProductsRequest(limit=asked), FakeContext())
+    assert db.list_args["limit"] == used
+    assert db.list_args["page"] == 1
