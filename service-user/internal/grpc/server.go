@@ -72,13 +72,9 @@ func (s *userServer) Login(ctx context.Context, req *nexusflow.LoginRequest) (*n
 
 	token, expiresAt, user, err := s.auth.Login(ctx, req.Email, req.Password)
 	if err != nil {
-		switch {
-		case err == db.ErrNotFound:
-			return nil, status.Error(codes.NotFound, "invalid email or password")
-		default:
-			log.Printf("Login error: %v", err)
-			return nil, status.Error(codes.Unauthenticated, "invalid email or password")
-		}
+		// Une seule réponse, pour ne pas révéler si le compte existe.
+		log.Printf("Login error: %v", err)
+		return nil, status.Error(codes.Unauthenticated, "invalid email or password")
 	}
 
 	return &nexusflow.AuthResponse{

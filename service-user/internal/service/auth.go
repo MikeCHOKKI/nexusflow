@@ -19,13 +19,23 @@ const (
 
 // AuthService regroupe les opérations d'authentification et de gestion des tokens.
 type AuthService struct {
-	db     *db.Postgres
-	redis  *db.RedisClient
+	db     userStore
+	redis  tokenBlacklist
 	secret []byte
 }
 
+type userStore interface {
+	CreateUser(ctx context.Context, email, password, name string) (*model.User, error)
+	GetUser(ctx context.Context, id string) (*model.User, error)
+	GetUserByEmail(ctx context.Context, email string) (*model.User, error)
+}
+
+type tokenBlacklist interface {
+	IsTokenBlacklisted(ctx context.Context, token string) (bool, error)
+}
+
 // NewAuthService crée un nouveau service d'authentification.
-func NewAuthService(database *db.Postgres, redisClient *db.RedisClient, jwtSecret string) *AuthService {
+func NewAuthService(database userStore, redisClient tokenBlacklist, jwtSecret string) *AuthService {
 	return &AuthService{
 		db:     database,
 		redis:  redisClient,
@@ -117,6 +127,11 @@ func (s *AuthService) ValidateToken(ctx context.Context, tokenString string) (*m
 	user, err := s.db.GetUser(ctx, claims.UserID)
 	if err != nil {
 		return nil, fmt.Errorf("get user: %w", err)
+	}
+	// Le jeton reste valable 24 h : sans ce contrôle, un compte désactivé
+	// garderait son accès jusque-là.
+	if !user.IsActive {
+		return nil, fmt.Errorf("account deactivated")
 	}
 	return user, nil
 }
