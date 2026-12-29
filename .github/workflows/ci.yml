@@ -1,0 +1,55 @@
+name: Vérifications
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# Une nouvelle version d'une branche rend l'exécution précédente inutile.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - api-gateway
+          - service-user
+          - service-payment
+          - service-catalog
+          - service-notify
+          - service-order
+          - frontend
+    steps:
+      - uses: actions/checkout@v7
+      - run: make test-${{ matrix.target }}
+
+  lint:
+    name: Format et code généré
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: make lint
+      - name: Le code gRPC correspond aux fichiers .proto
+        run: make proto && git diff --exit-code -- protos/gen
+
+  demo:
+    name: Pile complète
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: make demo
+      - name: Journaux en cas d'échec
+        if: failure()
+        run: docker compose ps -a && docker compose logs --no-color --tail 100
