@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/MikeCHOKKI/nexusflow/api-gateway/internal/client"
+	"github.com/MikeCHOKKI/nexusflow/api-gateway/internal/config"
 	"github.com/MikeCHOKKI/nexusflow/api-gateway/internal/handler"
 	"github.com/MikeCHOKKI/nexusflow/api-gateway/internal/middleware"
 	"github.com/gorilla/mux"
@@ -12,11 +13,11 @@ import (
 )
 
 // newRouter assembles the full router with all routes and middleware.
-func newRouter(clients *client.Clients, rdb *redis.Client) *mux.Router {
+func newRouter(cfg *config.Config, clients *client.Clients, rdb *redis.Client) *mux.Router {
 	r := mux.NewRouter()
 
 	// ── Global middleware ──────────────────────────────────────
-	r.Use(middleware.RateLimit(rdb))
+	r.Use(middleware.RateLimit(rdb, middleware.NewClientIP(cfg.TrustedProxy)))
 	r.Use(corsMiddleware)
 	r.Use(requestLogger)
 

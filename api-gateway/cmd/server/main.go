@@ -46,7 +46,7 @@ func main() {
 	defer clients.Close()
 
 	// ── Router ─────────────────────────────────────────────────
-	router := newRouter(clients, rdb)
+	router := newRouter(cfg, clients, rdb)
 
 	// ── HTTP Server ────────────────────────────────────────────
 	addr := fmt.Sprintf(":%d", cfg.Port)

@@ -44,6 +44,7 @@ services:
       - "${GATEWAY_PORT:-8080}:8080"
     environment:
       GATEWAY_PORT: "8080"
+      TRUSTED_PROXY: frontend
       USER_SERVICE_ADDR: "service-user:50051"
       CATALOG_SERVICE_ADDR: "service-catalog:50052"
       ORDER_SERVICE_ADDR: "service-order:50053"
