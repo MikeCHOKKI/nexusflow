@@ -1,13 +1,13 @@
 package telemetry
 
 import (
-	"log/slog"
 	"net/http"
+	"strconv"
 	"time"
 )
 
 // Observe gives each incoming request an identifier, returned to the caller,
-// and logs its outcome. An identifier sent by the caller is ignored: anyone
+// then logs and measures its outcome. An identifier sent by the caller is ignored: anyone
 // could reuse the one of somebody else and blur the logs.
 //
 // route returns the pattern of the request ("/orders/{id}"), not its path.
@@ -22,15 +22,8 @@ func Observe(route func(*http.Request) string) func(http.Handler) http.Handler {
 			start := time.Now()
 			next.ServeHTTP(rec, r)
 
-			level := slog.LevelInfo
-			if rec.status >= 500 {
-				level = slog.LevelError
-			}
-			slog.Log(r.Context(), level, "request",
-				"operation", r.Method+" "+route(r),
-				"path", r.URL.Path,
-				"code", rec.status,
-				"duration_ms", time.Since(start).Milliseconds())
+			record(r.Context(), start, r.Method+" "+route(r), strconv.Itoa(rec.status), rec.status >= 500,
+				"path", r.URL.Path)
 		})
 	}
 }

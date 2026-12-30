@@ -44,6 +44,11 @@ func (p *Postgres) Close() {
 	p.pool.Close()
 }
 
+// Ping vérifie que la base répond.
+func (p *Postgres) Ping(ctx context.Context) error {
+	return p.pool.Ping(ctx)
+}
+
 // CreateUser insère un nouvel utilisateur et retourne l'enregistrement complet.
 func (p *Postgres) CreateUser(ctx context.Context, email, password, name string) (*model.User, error) {
 	u := &model.User{}

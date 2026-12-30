@@ -8,6 +8,7 @@ import logging
 from html import escape
 
 import aiosmtplib
+from prometheus_client import Counter
 from email.message import EmailMessage
 
 from config import settings
@@ -16,6 +17,8 @@ from templates import order_confirmation, order_shipped, payment_receipt
 logger = logging.getLogger(__name__)
 
 SMTP_TIMEOUT = 10
+
+EMAILS = Counter("nexusflow_emails_total", "E-mails handed to the mail server.", ["result"])
 
 
 async def send_email(to: str, subject: str, body: str) -> None:
@@ -42,8 +45,10 @@ async def send_email(to: str, subject: str, body: str) -> None:
             port=settings.smtp_port,
             timeout=SMTP_TIMEOUT,
         )
+        EMAILS.labels("sent").inc()
         logger.info("E-mail envoyé", extra={"subject": subject})
     except Exception as exc:
+        EMAILS.labels("failed").inc()
         logger.error(
             "E-mail non envoyé",
             extra={

@@ -26,6 +26,12 @@ class RedisPubSub
         $this->redis = new PredisClient($redisUrl . '?timeout=0.3&read_write_timeout=1');
     }
 
+    /** Échoue si Redis ne répond pas. */
+    public function ping(): void
+    {
+        $this->redis->ping();
+    }
+
     /**
      * Publie un événement sur le canal Redis.
      *

@@ -55,6 +55,11 @@ func main() {
 	// Activer la reflection gRPC (utile pour grpcurl, Postman…).
 	reflection.Register(grpcServer)
 
+	telemetry.ServeMonitoring(":9090", "service-user",
+		telemetry.Dependency{Name: "postgres", Check: pg.Ping},
+		telemetry.Dependency{Name: "redis", Optional: true, Check: rdb.Ping},
+	)
+
 	// ─── Démarrage ──────────────────────────────────────────────
 	go func() {
 		slog.Info("listening", "address", lis.Addr().String())

@@ -23,7 +23,7 @@ func RequestID(ctx context.Context) string {
 }
 
 func newRequestID() string {
-	b := make([]byte, 16)
+	b := make([]byte, 8) // short enough to be read out to support
 	rand.Read(b)
 	return hex.EncodeToString(b)
 }

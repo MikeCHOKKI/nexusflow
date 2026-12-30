@@ -1,0 +1,21 @@
+# Prometheus lit les mesures de chaque service sur son port interne.
+# Le label « service » porte le même nom que dans les journaux.
+global:
+  scrape_interval: 5s
+  scrape_timeout: 4s
+
+scrape_configs:
+  - job_name: nexusflow
+    static_configs:
+      - targets: ["api-gateway:9090"]
+        labels: { service: api-gateway }
+      - targets: ["service-user:9090"]
+        labels: { service: service-user }
+      - targets: ["service-catalog:8082"]
+        labels: { service: service-catalog }
+      - targets: ["service-order:50053"]
+        labels: { service: service-order }
+      - targets: ["service-payment:9090"]
+        labels: { service: service-payment }
+      - targets: ["service-notify:50055"]
+        labels: { service: service-notify }

@@ -52,6 +52,10 @@ func main() {
 	// Enable reflection for debugging (grpcurl, etc.)
 	reflection.Register(grpcServer)
 
+	telemetry.ServeMonitoring(":9090", "service-payment",
+		telemetry.Dependency{Name: "postgres", Check: store.Ping},
+	)
+
 	// ── Graceful shutdown ───────────────────────────────────────
 	go func() {
 		sigCh := make(chan os.Signal, 1)

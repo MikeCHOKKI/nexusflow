@@ -48,6 +48,9 @@ func NewPostgres(databaseURL string) (*Postgres, error) {
 // Close closes the connection pool.
 func (s *Postgres) Close() { s.pool.Close() }
 
+// Ping checks that the database answers.
+func (s *Postgres) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
+
 // Begin implements payment.Store. The unique index one_active_payment_per_order
 // decides between simultaneous attempts.
 func (s *Postgres) Begin(ctx context.Context, p *model.Payment) (*model.Payment, bool, error) {

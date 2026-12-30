@@ -4,56 +4,69 @@
 Point d'entrée asynchrone :
 - S'abonne au canal Redis "nexusflow:notifications"
 - Boucle d'écoute et dispatch vers les handlers
-- Serveur HTTP minimal pour healthcheck (GET /health)
+- Serveur HTTP interne : GET /health et GET /metrics
 """
 
 import asyncio
 import json
 import logging
 import time
-from http.server import HTTPServer, BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 
 import redis.asyncio as aioredis
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from redis.exceptions import RedisError
 
 from config import settings
 from handlers import dispatch
-from telemetry import request_id, setup_logs
+from telemetry import Dependency, check_health, record, request_id, setup_logs
 
 logger = logging.getLogger(__name__)
 
 RETRY_SECONDS = 2
 
 
-class HealthHandler(BaseHTTPRequestHandler):
-    """Handler HTTP minimal — répond 200 OK sur /health."""
+async def smtp_answers() -> None:
+    """Échoue si le serveur d'e-mails ne s'ouvre pas."""
+    _, writer = await asyncio.open_connection(settings.smtp_host, settings.smtp_port)
+    writer.close()
 
-    def do_GET(self) -> None:
-        if self.path == "/health":
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
+
+def monitoring_server(loop: asyncio.AbstractEventLoop, client) -> ThreadingHTTPServer:
+    """Prépare le serveur interne qui répond à /health et /metrics.
+
+    Il tourne dans son propre fil, mais les contrôles s'exécutent dans la boucle
+    qui traite les événements : si elle est bloquée, l'état le montre.
+    """
+    dependencies = [Dependency("redis", client.ping), Dependency("smtp", smtp_answers)]
+
+    def check() -> dict:
+        health = check_health("service-notify", dependencies)
+        return asyncio.run_coroutine_threadsafe(health, loop).result(timeout=2)
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            if self.path == "/health":
+                state = check()
+                self.reply(503 if state["status"] == "down" else 200, "application/json", json.dumps(state).encode())
+            elif self.path == "/metrics":
+                check()  # met à jour nexusflow_dependency_up
+                self.reply(200, CONTENT_TYPE_LATEST, generate_latest())
+            else:
+                self.reply(404, "text/plain", b"")
+
+        def reply(self, code: int, content_type: str, body: bytes) -> None:
+            self.send_response(code)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(b'{"status":"ok","service":"notification"}')
-        else:
-            self.send_response(404)
-            self.end_headers()
+            self.wfile.write(body)
 
-    def log_message(self, format, *args) -> None:  # noqa: A002
-        logger.debug("HTTP %s", format % args)
+        def log_message(self, format, *args) -> None:  # noqa: A002
+            """Pas de journal : ces appels reviennent toutes les quelques secondes."""
 
-
-def run_health_server() -> None:
-    """Lance le serveur healthcheck dans un thread dédié."""
-    server = HTTPServer(
-        (settings.health_host, settings.health_port),
-        HealthHandler,
-    )
-    logger.info(
-        "Healthcheck HTTP démarré",
-        extra={"host": settings.health_host, "port": settings.health_port},
-    )
-    server.serve_forever()
+    return ThreadingHTTPServer((settings.health_host, settings.health_port), Handler)
 
 
 async def listen(client) -> None:
@@ -85,17 +98,8 @@ async def handle(raw: str) -> None:
         await dispatch(event_type, data)
     except Exception as exc:
         failure = {"error": f"{type(exc).__name__}: {exc}"}
-    logger.log(
-        logging.ERROR if failure else logging.INFO,
-        "request",
-        extra={
-            "operation": event_type,
-            "code": "Error" if failure else "OK",
-            "duration_ms": int((time.perf_counter() - start) * 1000),
-            "order_id": data.get("order_id"),
-            **failure,
-        },
-    )
+    code = "Error" if failure else "OK"
+    record(start, event_type, code, failed=bool(failure), order_id=data.get("order_id"), **failure)
     request_id.set("")
 
 
@@ -120,13 +124,12 @@ async def main() -> None:
         extra={"channel": settings.redis_notifications_channel},
     )
 
-    health_thread = Thread(target=run_health_server, daemon=True)
-    health_thread.start()
-
     client = aioredis.from_url(
         settings.redis_url, decode_responses=True, socket_connect_timeout=2
     )
     async with client:
+        server = monitoring_server(asyncio.get_running_loop(), client)
+        Thread(target=server.serve_forever, daemon=True).start()
         await listen_forever(client)
 
 

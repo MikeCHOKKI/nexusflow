@@ -37,6 +37,11 @@ func (r *RedisClient) Close() error {
 	return r.client.Close()
 }
 
+// Ping vérifie que Redis répond.
+func (r *RedisClient) Ping(ctx context.Context) error {
+	return r.client.Ping(ctx).Err()
+}
+
 // SetToken ajoute un token à la blacklist (durée de vie: expiration du token).
 func (r *RedisClient) BlacklistToken(ctx context.Context, token string, ttl time.Duration) error {
 	return r.client.Set(ctx, "blacklist:"+token, true, ttl).Err()

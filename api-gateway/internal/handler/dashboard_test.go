@@ -48,6 +48,7 @@ func readStats(t *testing.T, payments fakeRevenue, orders http.HandlerFunc) map[
 	h := NewDashboardHandler(
 		&client.Clients{User: fakeUsers{}, Catalog: fakeCatalog{}, Payment: payments},
 		strings.TrimPrefix(srv.URL, "http://"),
+		NewServiceProbe("service-notify="+answering(t, 503, `{"status":"down","dependencies":{"smtp":"down"}}`)),
 	)
 	rec := httptest.NewRecorder()
 	h.Stats(rec, httptest.NewRequest(http.MethodGet, "/api/v1/dashboard/stats", nil))
@@ -66,17 +67,6 @@ func workingOrders(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte(`{"success":true,"data":{"orders":[{"id":"o1","customer_name":"Alice","payment_id":null}]}}`))
 }
 
-func serviceStatus(t *testing.T, stats map[string]any, name string) string {
-	t.Helper()
-	for _, s := range stats["services"].([]any) {
-		if service := s.(map[string]any); service["name"] == name {
-			return service["status"].(string)
-		}
-	}
-	t.Fatalf("%s is missing", name)
-	return ""
-}
-
 func TestStatsRelayRealFigures(t *testing.T) {
 	stats := readStats(t, fakeRevenue{}, workingOrders)
 
@@ -90,8 +80,9 @@ func TestStatsRelayRealFigures(t *testing.T) {
 	if _, invented := order["paymentMethod"]; invented || order["customer_name"] != "Alice" {
 		t.Errorf("recent order was altered: %v", order)
 	}
-	if got := serviceStatus(t, stats, "service-order"); got != "up" {
-		t.Errorf("service-order is %s", got)
+	service := stats["services"].([]any)[0].(map[string]any)
+	if service["name"] != "service-notify" || service["status"] != "down" || service["missing"].([]any)[0] != "smtp" {
+		t.Errorf("state of the services was altered: %v", service)
 	}
 }
 
@@ -105,9 +96,7 @@ func TestStatsNeverReplaceAMissingFigureByZero(t *testing.T) {
 			t.Errorf("%s = %v, want null", key, value)
 		}
 	}
-	for name, want := range map[string]string{"service-payment": "down", "service-order": "down", "service-user": "up"} {
-		if got := serviceStatus(t, stats, name); got != want {
-			t.Errorf("%s is %s, want %s", name, got, want)
-		}
+	if stats["totalUsers"] != float64(3) {
+		t.Errorf("totalUsers = %v, the other figures must stay", stats["totalUsers"])
 	}
 }

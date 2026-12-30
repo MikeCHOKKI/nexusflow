@@ -65,6 +65,10 @@ class Database:
             await self.pool.close()
             logger.info("Database pool closed.")
 
+    async def ping(self) -> None:
+        """Échoue si la base ne répond pas."""
+        await self.pool.fetchval("SELECT 1")  # type: ignore[union-attr]
+
     # ── CRUD ────────────────────────────────────────────────────
 
     async def create_product(self, data: dict) -> dict:

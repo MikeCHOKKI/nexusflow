@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-import logging
 import time
 
 import grpc
 from grpc import aio as grpc_aio
 
-from telemetry import request_id
-
-logger = logging.getLogger(__name__)
+from telemetry import record, request_id
 
 # Nos pannes, à distinguer des demandes refusées à juste titre.
 _FAILURES = {"Internal", "Unknown", "Unavailable", "DeadlineExceeded", "DataLoss", "Unimplemented"}
@@ -43,15 +40,7 @@ class ObserveInterceptor(grpc_aio.ServerInterceptor):
                 code = code_name(context.code())
                 return response
             finally:
-                logger.log(
-                    logging.ERROR if code in _FAILURES else logging.INFO,
-                    "request",
-                    extra={
-                        "operation": operation,
-                        "code": code,
-                        "duration_ms": int((time.perf_counter() - start) * 1000),
-                    },
-                )
+                record(start, operation, code, failed=code in _FAILURES)
 
         return grpc.unary_unary_rpc_method_handler(
             observed, handler.request_deserializer, handler.response_serializer

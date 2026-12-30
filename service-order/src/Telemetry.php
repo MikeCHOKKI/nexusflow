@@ -16,7 +16,7 @@ final class Telemetry
 
     private static string $requestId = '';
 
-    /** Suit la requête en cours : identifiant reçu, erreurs PHP et ligne finale. */
+    /** Suit la requête en cours : identifiant reçu, erreurs PHP, ligne finale et mesure. */
     public static function observe(string $method, string $path, string $requestId): void
     {
         self::$requestId = $requestId;
@@ -39,11 +39,14 @@ final class Telemetry
                 self::log('ERROR', 'fatal error', ['error' => strtok($fatal['message'], "\n")]);
             }
             $code = (int) http_response_code();
+            $seconds = microtime(true) - $start;
+            $operation = self::operation($method, $path);
             self::log($code >= 500 ? 'ERROR' : 'INFO', 'request', [
-                'operation'   => self::operation($method, $path),
-                'code'        => $code,
-                'duration_ms' => (int) ((microtime(true) - $start) * 1000),
+                'operation'   => $operation,
+                'code'        => (string) $code,
+                'duration_ms' => (int) ($seconds * 1000),
             ]);
+            (new Metrics())->request($operation, (string) $code, $seconds);
         });
     }
 

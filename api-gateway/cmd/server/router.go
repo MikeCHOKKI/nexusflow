@@ -27,13 +27,14 @@ func newRouter(cfg *config.Config, clients *client.Clients, rdb *redis.Client) *
 	r.Use(corsMiddleware)
 
 	// ── Handlers ───────────────────────────────────────────────
-	healthH := handler.NewHealthHandler(clients, clients.Conns)
+	services := handler.NewServiceProbe(cfg.ServicesHealth)
+	healthH := handler.NewHealthHandler(services)
 	authH := handler.NewAuthHandler(clients)
 	catalogH := handler.NewCatalogHandler(clients)
 	orderH := handler.NewOrderHandler(cfg.OrderServiceAddr)
 	paymentH := handler.NewPaymentHandler(clients, rdb, cfg.OrderServiceAddr)
 	usersH := handler.NewUsersHandler(clients)
-	dashboardH := handler.NewDashboardHandler(clients, cfg.OrderServiceAddr)
+	dashboardH := handler.NewDashboardHandler(clients, cfg.OrderServiceAddr, services)
 
 	// ── Routes ─────────────────────────────────────────────────
 

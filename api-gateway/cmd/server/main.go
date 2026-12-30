@@ -30,6 +30,12 @@ func main() {
 	}
 	defer rdb.Close()
 
+	telemetry.ServeMonitoring(":9090", "api-gateway", telemetry.Dependency{
+		Name:     "redis",
+		Optional: true,
+		Check:    func(ctx context.Context) error { return rdb.Ping(ctx).Err() },
+	})
+
 	// ── gRPC Clients ───────────────────────────────────────────
 	clients, err := client.New(
 		cfg.UserServiceAddr,

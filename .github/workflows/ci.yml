@@ -52,6 +52,8 @@ jobs:
       - run: make demo
       - name: Sécurité et paiements
         run: make e2e
+      - name: État et mesures pendant de vraies pannes
+        run: make monitoring
       - name: Journaux suivis et sans donnée personnelle
         run: make logs-check
       - name: Coupure et retour de Redis

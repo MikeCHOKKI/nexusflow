@@ -56,12 +56,12 @@ func TestObserveCreatesTheIdentifierAndPassesItOn(t *testing.T) {
 	h.ServeHTTP(rec, r)
 
 	id := rec.Header().Get("X-Request-ID")
-	if len(id) != 32 || received != id {
+	if len(id) != 16 || received != id {
 		t.Errorf("returned %q, sent to the service %q", id, received)
 	}
 	want := map[string]any{
 		"level": "ERROR", "service": "service-test", "msg": "request", "request_id": id,
-		"operation": "GET /orders/{id}", "path": "/orders/42", "code": float64(502),
+		"operation": "GET /orders/{id}", "path": "/orders/42", "code": "502",
 	}
 	entry := last()
 	for key, value := range want {

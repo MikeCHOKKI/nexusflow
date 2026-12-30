@@ -22,7 +22,7 @@ func UnaryClient(ctx context.Context, method string, req, reply any, cc *grpc.Cl
 	return invoke(ctx, method, req, reply, cc, opts...)
 }
 
-// UnaryServer reads the request identifier, logs the outcome of the call and
+// UnaryServer reads the request identifier, logs and measures the call, and
 // turns a panic into an error, so that one request cannot stop the service.
 func UnaryServer(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (resp any, err error) {
 	if ids := metadata.ValueFromIncomingContext(ctx, requestIDHeader); len(ids) > 0 {
@@ -35,14 +35,7 @@ func UnaryServer(ctx context.Context, req any, info *grpc.UnaryServerInfo, handl
 			resp, err = nil, status.Error(codes.Internal, "internal error")
 		}
 		code := status.Code(err)
-		level := slog.LevelInfo
-		if isFailure(code) {
-			level = slog.LevelError
-		}
-		slog.Log(ctx, level, "request",
-			"operation", path.Base(info.FullMethod),
-			"code", code.String(),
-			"duration_ms", time.Since(start).Milliseconds())
+		record(ctx, start, path.Base(info.FullMethod), code.String(), isFailure(code))
 	}()
 	return handler(ctx, req)
 }

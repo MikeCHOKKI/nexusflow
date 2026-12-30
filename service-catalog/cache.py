@@ -45,6 +45,10 @@ class ProductCache:
             await self._redis.close()
             logger.info("Redis connection closed.")
 
+    async def ping(self) -> None:
+        """Échoue si Redis ne répond pas."""
+        await self._redis.ping()  # type: ignore[union-attr]
+
     # ── Clés ────────────────────────────────────────────────────
 
     @staticmethod

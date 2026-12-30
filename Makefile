@@ -1,6 +1,6 @@
 SERVICES := api-gateway service-user service-payment service-catalog service-notify service-order
 
-.PHONY: help up down build proto migrate seed demo test smoke e2e logs-check outage lint logs trace ps restart clean
+.PHONY: help up down build proto migrate seed demo test smoke e2e monitoring logs-check outage lint logs trace ps restart clean
 
 help: ## Affiche cette aide
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | \
@@ -40,6 +40,9 @@ smoke: ## Charge les données d'exemple et vérifie une pile déjà démarrée
 e2e: ## Vérifie la sécurité et les paiements sur une pile déjà démarrée
 	docker run --rm --network host -e API="http://localhost:$${GATEWAY_PORT:-8080}" \
 		-v "$(CURDIR)/tests/e2e":/e2e:ro python:3.12-slim python -m unittest discover -v -s /e2e
+
+monitoring: ## Vérifie l'état et les mesures des services en provoquant de vraies pannes
+	./scripts/monitoring.sh
 
 logs-check: ## Vérifie qu'une commande se suit dans les journaux, sans donnée personnelle
 	./scripts/logs.sh
