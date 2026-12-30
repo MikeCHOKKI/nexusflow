@@ -1,5 +1,5 @@
 # ─── Order Service ───────────────────────────────────────────
-FROM php:8.2-cli AS base
+FROM php:8.5-cli AS base
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libpq-dev unzip git && \
