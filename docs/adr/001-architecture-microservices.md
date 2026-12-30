@@ -1,8 +1,12 @@
 # ADR 001 : Architecture Microservices Distribuée
 
-**Statut** : Accepté  
+**Statut** : Accepté, corrigé sur trois points (voir la note)  
 **Date** : 2026-06-20  
 **Auteur** : Mike E.S. Chokki
+
+> **Note du 2026-12-30.** Cette fiche est gardée telle qu'écrite en juin. Le code en diffère sur trois points : le service
+> de commandes communique en HTTP et non en gRPC ; Redis Pub/Sub ne garde aucun message ; la latence annoncée n'a pas été
+> mesurée. L'état actuel est décrit dans [architecture.md](../architecture.md).
 
 ---
 

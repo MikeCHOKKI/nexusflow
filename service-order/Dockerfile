@@ -22,5 +22,7 @@ RUN vendor/bin/phpunit
 FROM base
 RUN composer dump-autoload --optimize --no-dev
 EXPOSE 50053
+# Le serveur de PHP ne sait s'arrêter que sur SIGINT
+STOPSIGNAL SIGINT
 # -q : sans les lignes d'accès de PHP, qui ne sont pas en JSON
 CMD ["php", "-q", "-S", "0.0.0.0:50053", "server.php"]

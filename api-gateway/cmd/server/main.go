@@ -40,7 +40,6 @@ func main() {
 	clients, err := client.New(
 		cfg.UserServiceAddr,
 		cfg.CatalogServiceAddr,
-		cfg.OrderServiceAddr,
 		cfg.PaymentServiceAddr,
 	)
 	if err != nil {

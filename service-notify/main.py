@@ -137,7 +137,7 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
-        logger.info("Arrêt demandé par l'utilisateur")
+        logger.info("Arrêt demandé")
     except Exception as exc:
         logger.error(
             "Arrêt inattendu",

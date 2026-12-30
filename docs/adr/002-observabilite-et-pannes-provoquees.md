@@ -1,6 +1,6 @@
 # ADR 002 : Rendre NexusFlow observable, fiable et capable de tomber en panne à la demande
 
-**Statut** : Accepté  
+**Statut** : Accepté, remplacé pour les paiements par l'[ADR 004](004-paiements-et-pannes.md)  
 **Date** : 2026-12-29  
 **Décision** : Mike E.S. Chokki. Fiche rédigée avec l'aide de Claude (Anthropic).
 

@@ -1,6 +1,6 @@
 # ADR 006 : Suivre une demande, mesurer les services et dire leur état réel
 
-**Statut** : Proposé, accepté à la fusion de la pull request  
+**Statut** : Accepté le 2026-12-30, à la fusion de la [pull request nº 6](https://github.com/MikeCHOKKI/nexusflow/pull/6)  
 **Date** : 2026-12-30  
 **Décision** : Mike E.S. Chokki pour les journaux JSON, l'identifiant de requête, Prometheus et le vrai contrôle de santé
 ([ADR 002](002-observabilite-et-pannes-provoquees.md)). Le reste est proposé par Claude (Anthropic), qui a rédigé cette

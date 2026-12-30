@@ -14,4 +14,6 @@ RUN pip install --no-cache-dir -r requirements-dev.txt
 RUN python -m pytest -q
 
 FROM base
+# Python ignore SIGTERM quand il est le premier processus du conteneur
+STOPSIGNAL SIGINT
 CMD ["python", "main.py"]

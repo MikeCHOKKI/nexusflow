@@ -1,6 +1,6 @@
 # ADR 004 : Paiements durables et résistance aux pannes
 
-**Statut** : Proposé, accepté à la fusion de la pull request  
+**Statut** : Accepté le 2026-12-29, à la fusion de la [pull request nº 4](https://github.com/MikeCHOKKI/nexusflow/pull/4)  
 **Date** : 2026-12-29  
 **Décision** : Mike E.S. Chokki pour l'enregistrement des paiements dans PostgreSQL. Le reste est proposé par Claude
 (Anthropic), qui a rédigé cette fiche.

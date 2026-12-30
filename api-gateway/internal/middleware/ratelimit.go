@@ -1,4 +1,4 @@
-// ─── Rate Limiting Middleware (Token Bucket via Redis) ─────────
+// ─── Rate Limiting Middleware (compteur par minute dans Redis) ──
 package middleware
 
 import (
@@ -15,8 +15,8 @@ const (
 	rateLimitWindow      = time.Minute
 )
 
-// RateLimit returns an HTTP middleware that enforces a token-bucket rate limit
-// per client IP using Redis. Returns HTTP 429 when the limit is exceeded.
+// RateLimit returns an HTTP middleware that counts the requests of each
+// client IP in Redis, minute by minute. Returns HTTP 429 when the limit is exceeded.
 func RateLimit(rdb *redis.Client, ips *ClientIP) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
