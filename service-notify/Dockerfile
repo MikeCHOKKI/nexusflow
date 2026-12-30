@@ -5,6 +5,7 @@ WORKDIR /app
 COPY service-notify/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+COPY shared/python/ .
 COPY service-notify/ .
 
 # Tests : docker build --target test (étape ignorée par les builds normaux)

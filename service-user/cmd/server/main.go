@@ -1,7 +1,7 @@
 package main
 
 import (
-	"log"
+	"log/slog"
 	"net"
 	"os"
 	"os/signal"
@@ -14,30 +14,27 @@ import (
 	"github.com/MikeCHOKKI/nexusflow/service-user/internal/config"
 	"github.com/MikeCHOKKI/nexusflow/service-user/internal/db"
 	grpcserver "github.com/MikeCHOKKI/nexusflow/service-user/internal/grpc"
-	"github.com/MikeCHOKKI/nexusflow/service-user/internal/middleware"
 	"github.com/MikeCHOKKI/nexusflow/service-user/internal/service"
+	"github.com/MikeCHOKKI/nexusflow/shared/go/telemetry"
 )
 
 func main() {
-	log.SetFlags(log.LstdFlags | log.Lshortfile)
-	log.Println("=== User Service — NexusFlow ===")
+	telemetry.SetupLogs("service-user")
 
 	// ─── Configuration ──────────────────────────────────────────
 	cfg := config.Load()
-	log.Printf("config: grpc_port=%s", cfg.GRPCPort)
 
 	// ─── PostgreSQL ─────────────────────────────────────────────
 	pg, err := db.NewPostgres(cfg.DatabaseURL)
 	if err != nil {
-		log.Fatalf("postgres: %v", err)
+		telemetry.Fatal("cannot connect to PostgreSQL", err)
 	}
 	defer pg.Close()
-	log.Println("postgres: connected")
 
 	// ─── Redis ──────────────────────────────────────────────────
 	rdb, err := db.NewRedisClient(cfg.RedisURL)
 	if err != nil {
-		log.Fatalf("redis: %v", err)
+		telemetry.Fatal("invalid Redis configuration", err)
 	}
 	defer rdb.Close()
 
@@ -47,15 +44,10 @@ func main() {
 	// ─── Serveur gRPC ───────────────────────────────────────────
 	lis, err := net.Listen("tcp", ":"+cfg.GRPCPort)
 	if err != nil {
-		log.Fatalf("listen: %v", err)
+		telemetry.Fatal("cannot listen", err)
 	}
 
-	grpcServer := grpc.NewServer(
-		grpc.ChainUnaryInterceptor(
-			middleware.UnaryPanicRecoveryInterceptor,
-			middleware.UnaryLoggingInterceptor,
-		),
-	)
+	grpcServer := grpc.NewServer(grpc.UnaryInterceptor(telemetry.UnaryServer))
 
 	userSrv := grpcserver.NewUserServer(authSvc, pg)
 	nexusflow.RegisterUserServiceServer(grpcServer, userSrv)
@@ -63,20 +55,24 @@ func main() {
 	// Activer la reflection gRPC (utile pour grpcurl, Postman…).
 	reflection.Register(grpcServer)
 
+	telemetry.ServeMonitoring(":9090", "service-user",
+		telemetry.Dependency{Name: "postgres", Check: pg.Ping},
+		telemetry.Dependency{Name: "redis", Optional: true, Check: rdb.Ping},
+	)
+
 	// ─── Démarrage ──────────────────────────────────────────────
 	go func() {
-		log.Printf("gRPC server listening on :%s", cfg.GRPCPort)
+		slog.Info("listening", "address", lis.Addr().String())
 		if err := grpcServer.Serve(lis); err != nil {
-			log.Fatalf("serve: %v", err)
+			telemetry.Fatal("cannot serve", err)
 		}
 	}()
 
 	// ─── Graceful shutdown ──────────────────────────────────────
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	sig := <-quit
-	log.Printf("signal %v received, shutting down…", sig)
+	<-quit
+	slog.Info("shutting down")
 
 	grpcServer.GracefulStop()
-	log.Println("server stopped")
 }

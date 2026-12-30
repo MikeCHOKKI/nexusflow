@@ -33,6 +33,12 @@ describe("conversion des réponses de l'API", () => {
     await expect(orders.list({ page: 1, status: "" })).rejects.toThrow("ne répond pas");
   });
 
+  it("donne la référence à chercher dans les journaux, pour une panne seulement", async () => {
+    fakeServer({ "GET /orders": [503, { message: "x" }], "GET /payments": [409, { message: "déjà close" }] });
+    await expect(orders.list({ page: 1, status: "" })).rejects.toThrow("Référence : 5f3a9c0be1d2f467");
+    await expect(payments.list({ page: 1, status: "" })).rejects.not.toThrow("Référence");
+  });
+
   it("cesse d'attendre un serveur qui ne répond jamais", async () => {
     vi.useFakeTimers();
     try {

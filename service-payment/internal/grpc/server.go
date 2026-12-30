@@ -4,7 +4,7 @@ package grpc
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"strings"
 
 	"google.golang.org/grpc/codes"
@@ -58,7 +58,7 @@ func (s *PaymentServer) ProcessPayment(
 		Method:   model.PaymentMethod(req.Method),
 	})
 	if err != nil {
-		return nil, toStatus("process payment", err)
+		return nil, toStatus(ctx, "process payment", err)
 	}
 
 	// ── Response ────────────────────────────────────────────────
@@ -80,7 +80,7 @@ func (s *PaymentServer) GetPayment(
 
 	p, err := s.payments.Get(ctx, req.Id)
 	if err != nil {
-		return nil, toStatus("get payment", err)
+		return nil, toStatus(ctx, "get payment", err)
 	}
 
 	return p.ToProto(), nil
@@ -107,7 +107,7 @@ func (s *PaymentServer) ListPayments(
 		UserID: req.GetUserId(),
 	})
 	if err != nil {
-		return nil, toStatus("list payments", err)
+		return nil, toStatus(ctx, "list payments", err)
 	}
 
 	protos := make([]*nexusflow.Payment, 0, len(payments))
@@ -140,7 +140,7 @@ func (s *PaymentServer) RefundPayment(
 
 	p, err := s.payments.Refund(ctx, req.PaymentId, req.Reason)
 	if err != nil {
-		return nil, toStatus("refund payment", err)
+		return nil, toStatus(ctx, "refund payment", err)
 	}
 
 	return &nexusflow.PaymentResponse{
@@ -151,13 +151,13 @@ func (s *PaymentServer) RefundPayment(
 
 // toStatus maps a domain error to a gRPC status. Unexpected errors are logged
 // here and hidden from the caller.
-func toStatus(action string, err error) error {
+func toStatus(ctx context.Context, action string, err error) error {
 	switch {
 	case errors.Is(err, payment.ErrNotFound):
 		return status.Error(codes.NotFound, err.Error())
 	case errors.Is(err, payment.ErrNotRefundable):
 		return status.Error(codes.FailedPrecondition, err.Error())
 	}
-	log.Printf("%s: %v", action, err)
+	slog.ErrorContext(ctx, action+" failed", "error", err)
 	return status.Error(codes.Internal, action+" failed")
 }

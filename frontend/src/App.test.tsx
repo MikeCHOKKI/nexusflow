@@ -84,12 +84,21 @@ describe("tableau de bord", () => {
   it("dit qu'un chiffre est indisponible au lieu d'afficher zéro", async () => {
     fakeServer({ "GET /dashboard/stats": [200, {
       totalProducts: 5, totalOrders: 2, totalRevenue: null, totalUsers: 3,
-      ordersTrend: [], recentOrders: [], services: [{ name: "service-payment", status: "down" }],
+      ordersTrend: [], recentOrders: [], services: [
+        { name: "api-gateway", status: "degraded", latencyMs: 3, missing: ["redis"] },
+        { name: "service-payment", status: "down", latencyMs: 3000, missing: [] },
+        { name: "service-notify", status: "down", latencyMs: 900, missing: ["redis", "smtp"] },
+      ],
     }] });
     localStorage.setItem(TOKEN, "jeton");
     render(<App />);
     expect(await screen.findByText("Indisponible")).toBeTruthy();
-    expect(screen.getByText("Ne répond pas")).toBeTruthy();
+    const states = screen.getAllByRole("listitem").map((item) => item.textContent);
+    expect(states).toEqual([
+      "api-gatewayFonctionne sans Redis",
+      "service-paymentNe répond pas",
+      "service-notifyEn panne : Redis et serveur d'e-mails injoignables",
+    ]);
   });
 });
 

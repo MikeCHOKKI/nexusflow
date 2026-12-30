@@ -3,7 +3,6 @@ package handler
 
 import (
 	"encoding/json"
-	"log"
 	"net/http"
 	"regexp"
 
@@ -67,7 +66,7 @@ func RequireUUID(next http.Handler) http.Handler {
 }
 
 // writeGRPCError translates the failure of an internal service. Its details stay
-// in our logs.
+// in our logs, where telemetry.UnaryClient has written them.
 func writeGRPCError(w http.ResponseWriter, err error) {
 	s := status.Convert(err)
 	switch s.Code() {
@@ -80,10 +79,8 @@ func writeGRPCError(w http.ResponseWriter, err error) {
 	case codes.FailedPrecondition, codes.AlreadyExists:
 		writeError(w, http.StatusConflict, s.Message())
 	case codes.Unavailable, codes.DeadlineExceeded:
-		log.Printf("[gateway] service unavailable: %v", err)
 		writeError(w, http.StatusServiceUnavailable, "service unavailable, try again later")
 	default:
-		log.Printf("[gateway] internal error: %v", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
 	}
 }

@@ -1,6 +1,6 @@
 SERVICES := api-gateway service-user service-payment service-catalog service-notify service-order
 
-.PHONY: help up down build proto migrate seed demo test smoke e2e outage lint logs ps restart clean
+.PHONY: help up down build proto migrate seed demo test smoke e2e monitoring logs-check outage lint logs trace ps restart clean
 
 help: ## Affiche cette aide
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | \
@@ -41,15 +41,25 @@ e2e: ## Vérifie la sécurité et les paiements sur une pile déjà démarrée
 	docker run --rm --network host -e API="http://localhost:$${GATEWAY_PORT:-8080}" \
 		-v "$(CURDIR)/tests/e2e":/e2e:ro python:3.12-slim python -m unittest discover -v -s /e2e
 
+monitoring: ## Vérifie l'état et les mesures des services en provoquant de vraies pannes
+	./scripts/monitoring.sh
+
+logs-check: ## Vérifie qu'une commande se suit dans les journaux, sans donnée personnelle
+	./scripts/logs.sh
+
 outage: ## Coupe puis relance Redis et vérifie que NexusFlow tient et se rétablit
 	./scripts/outage.sh
 
 lint: ## Vérifie le format du code Go
-	@out=$$(docker run --rm -v "$(CURDIR)":/src:ro -w /src golang:1.22-alpine gofmt -l api-gateway service-user service-payment); \
+	@out=$$(docker run --rm -v "$(CURDIR)":/src:ro -w /src golang:1.22-alpine gofmt -l api-gateway service-user service-payment shared/go); \
 	test -z "$$out" || (echo "À formater :"; echo "$$out"; exit 1)
 
 logs: ## Suit les journaux de tous les services
 	docker compose logs -f
+
+trace: ## Suit une requête dans tous les services : make trace ID=<X-Request-ID>
+	@test -n "$(ID)" || (echo "Usage : make trace ID=<identifiant>"; exit 1)
+	@docker compose logs --no-log-prefix --no-color | grep -F '"$(ID)"' | sort
 
 ps: ## Liste les conteneurs
 	docker compose ps

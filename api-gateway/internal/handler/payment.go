@@ -6,13 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/MikeCHOKKI/nexusflow/api-gateway/internal/client"
 	"github.com/MikeCHOKKI/nexusflow/api-gateway/internal/middleware"
 	pb "github.com/MikeCHOKKI/nexusflow/protos/gen/go/nexusflow"
+	"github.com/MikeCHOKKI/nexusflow/shared/go/telemetry"
 	"github.com/gorilla/mux"
 	"github.com/redis/go-redis/v9"
 )
@@ -21,30 +22,31 @@ import (
 type PaymentHandler struct {
 	payments pb.PaymentServiceClient
 	orders   *OrderHandler
-	notify   func(event string, data map[string]any)
+	notify   func(ctx context.Context, event string, data map[string]any)
 }
 
 func NewPaymentHandler(clients *client.Clients, rdb *redis.Client, orderAddr string) *PaymentHandler {
 	return &PaymentHandler{
 		payments: clients.Payment,
 		orders:   NewOrderHandler(orderAddr),
-		notify:   func(event string, data map[string]any) { publish(rdb, event, data) },
+		notify:   func(ctx context.Context, event string, data map[string]any) { publish(ctx, rdb, event, data) },
 	}
 }
 
 // publish sends an event to the notification service. A lost event must not
 // fail the payment.
-func publish(rdb *redis.Client, event string, data map[string]any) {
+func publish(ctx context.Context, rdb *redis.Client, event string, data map[string]any) {
 	payload, err := json.Marshal(map[string]any{
-		"type":      event,
-		"data":      data,
-		"timestamp": time.Now().UTC().Format(time.RFC3339),
+		"type":       event,
+		"data":       data,
+		"timestamp":  time.Now().UTC().Format(time.RFC3339),
+		"request_id": telemetry.RequestID(ctx),
 	})
 	if err == nil {
-		err = rdb.Publish(context.Background(), "nexusflow:notifications", payload).Err()
+		err = rdb.Publish(context.WithoutCancel(ctx), "nexusflow:notifications", payload).Err()
 	}
 	if err != nil {
-		log.Printf("[gateway] event %s not sent: %v", event, err)
+		slog.WarnContext(ctx, "event not sent, the e-mail is lost", "event", event, "error", err)
 	}
 }
 
@@ -68,13 +70,13 @@ func (h *PaymentHandler) ProcessPayment(w http.ResponseWriter, r *http.Request) 
 	}
 
 	// Le montant est celui de la commande : le client ne le choisit pas.
-	order, err := h.orders.findOwn(body.OrderID, userID)
+	order, err := h.orders.findOwn(r.Context(), body.OrderID, userID)
 	if errors.Is(err, errOrderNotFound) {
 		writeError(w, http.StatusNotFound, "order not found")
 		return
 	}
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "order service unavailable: "+err.Error())
+		writeError(w, http.StatusBadGateway, "order service unavailable")
 		return
 	}
 	if order.Status == "cancelled" || order.Status == "refunded" {
@@ -96,7 +98,7 @@ func (h *PaymentHandler) ProcessPayment(w http.ResponseWriter, r *http.Request) 
 
 	switch p := resp.GetPayment(); p.GetStatus() {
 	case pb.PaymentStatus_PAYMENT_COMPLETED:
-		changed, err := h.orders.recordPayment(p.OrderId, p.Id)
+		changed, err := h.orders.recordPayment(r.Context(), p.OrderId, p.Id)
 		if errors.Is(err, errOrderClosed) {
 			// The order was cancelled while it was being paid.
 			h.giveBack(w, r, p)
@@ -104,15 +106,15 @@ func (h *PaymentHandler) ProcessPayment(w http.ResponseWriter, r *http.Request) 
 		}
 		if err != nil {
 			// The payment is safe: paying again finds it and repairs the link.
-			log.Printf("[gateway] order %s not linked to payment %s: %v", p.OrderId, p.Id, err)
+			slog.ErrorContext(r.Context(), "order not linked to its payment", "order_id", p.OrderId, "payment_id", p.Id, "error", err)
 		}
 		if changed || err != nil {
-			h.notify("payment.received", paymentEvent(r, p))
+			h.notify(r.Context(), "payment.received", paymentEvent(r, p))
 		}
 	case pb.PaymentStatus_PAYMENT_FAILED:
 		event := paymentEvent(r, p)
 		event["reason"] = "Paiement refusé par l'opérateur"
-		h.notify("payment.failed", event)
+		h.notify(r.Context(), "payment.failed", event)
 	}
 
 	writeSuccess(w, http.StatusOK, resp)
@@ -125,7 +127,7 @@ func (h *PaymentHandler) giveBack(w http.ResponseWriter, r *http.Request, p *pb.
 		Reason:    "Commande close pendant le paiement",
 	})
 	if err != nil {
-		log.Printf("[gateway] payment %s must be refunded by hand: %v", p.Id, err)
+		slog.ErrorContext(r.Context(), "payment must be refunded by hand", "payment_id", p.Id, "error", err)
 		writeError(w, http.StatusBadGateway, "order is closed and the refund failed, contact support")
 		return
 	}
@@ -224,8 +226,8 @@ func (h *PaymentHandler) RefundPayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// L'argent est rendu ; un second appel réparerait le statut de la commande.
-	if err := h.orders.recordRefund(resp.GetPayment().GetOrderId(), id); err != nil {
-		log.Printf("[gateway] order of payment %s not marked as refunded: %v", id, err)
+	if err := h.orders.recordRefund(r.Context(), resp.GetPayment().GetOrderId(), id); err != nil {
+		slog.ErrorContext(r.Context(), "order not marked as refunded", "payment_id", id, "error", err)
 	}
 
 	writeSuccess(w, http.StatusOK, resp)

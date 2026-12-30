@@ -4,8 +4,11 @@ Chaque handler reçoit un dict `data` et déclenche les notifications
 appropriées (email, log, alerte).
 """
 
-from logger import logger
+import logging
+
 from notifier import escape_html, format_email, send_email, send_notification
+
+logger = logging.getLogger(__name__)
 
 
 async def handle_order_created(data: dict) -> None:
@@ -17,7 +20,6 @@ async def handle_order_created(data: dict) -> None:
         "Commande créée",
         extra={
             "order_id": data.get("order_id"),
-            "customer": customer_email,
         },
     )
 
@@ -52,7 +54,6 @@ async def handle_order_status_changed(data: dict) -> None:
         extra={
             "order_id": data.get("order_id"),
             "new_status": new_status,
-            "customer": customer_email,
         },
     )
 
@@ -89,7 +90,6 @@ async def handle_payment_received(data: dict) -> None:
         extra={
             "order_id": data.get("order_id"),
             "transaction_id": data.get("transaction_id"),
-            "customer": customer_email,
             "amount": amount,
         },
     )
@@ -113,12 +113,12 @@ async def handle_payment_received(data: dict) -> None:
 
 
 async def handle_payment_failed(data: dict) -> None:
-    """Paiement échoué → log + alerte (pas d'email client par défaut)."""
+    """Paiement refusé → alerte et e-mail au client. Un refus n'est pas une panne."""
     order_id = data.get("order_id", "N/A")
     reason = data.get("reason", "Motif inconnu")
 
-    logger.error(
-        "Paiement échoué — ALERTE",
+    logger.warning(
+        "Paiement refusé",
         extra={
             "order_id": order_id,
             "reason": reason,

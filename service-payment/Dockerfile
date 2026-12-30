@@ -2,8 +2,9 @@
 FROM golang:1.22-alpine AS builder
 WORKDIR /app
 
-# Code gRPC partagé, requis par la directive replace de go.mod
+# Code partagé, requis par les directives replace de go.mod
 COPY protos/gen/go/ ./protos/gen/go/
+COPY shared/go/ ./shared/go/
 
 # Dépendances, mises en cache tant que go.mod ne change pas
 COPY service-payment/go.mod service-payment/go.sum ./service-payment/

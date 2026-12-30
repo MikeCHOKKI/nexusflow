@@ -46,12 +46,12 @@ class DashboardTest(ShopTest):
     def test_l_etat_des_services_est_mesure(self):
         services = {s["name"]: s for s in self.stats()["services"]}
         self.assertEqual(
-            sorted(services), ["service-catalog", "service-order", "service-payment", "service-user"]
+            sorted(services),
+            ["api-gateway", "service-catalog", "service-notify", "service-order", "service-payment", "service-user"],
         )
         for service in services.values():
-            self.assertEqual(service["status"], "up")
+            self.assertEqual((service["status"], service["missing"]), ("up", []))
             self.assertGreaterEqual(service["latencyMs"], 0)
-            self.assertNotIn("uptime", service)
 
     def test_les_categories_viennent_du_catalogue(self):
         self.product()

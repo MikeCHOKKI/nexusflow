@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"sync"
 	"time"
@@ -18,11 +18,12 @@ import (
 type DashboardHandler struct {
 	clients  *client.Clients
 	orderURL string
+	services *ServiceProbe
 }
 
 // NewDashboardHandler creates a handler that queries all services.
-func NewDashboardHandler(clients *client.Clients, orderURL string) *DashboardHandler {
-	return &DashboardHandler{clients: clients, orderURL: orderURL}
+func NewDashboardHandler(clients *client.Clients, orderURL string, services *ServiceProbe) *DashboardHandler {
+	return &DashboardHandler{clients: clients, orderURL: orderURL, services: services}
 }
 
 // dashboardStats holds real figures only: null means that the service owning
@@ -34,15 +35,7 @@ type dashboardStats struct {
 	TotalRevenue  *float64        `json:"totalRevenue"` // completed payments
 	OrdersTrend   json.RawMessage `json:"ordersTrend"`
 	RecentOrders  json.RawMessage `json:"recentOrders"`
-	Services      []serviceHealth `json:"services"`
-}
-
-// serviceHealth is measured while gathering the figures. service-notify has no
-// API to call, so it is not listed.
-type serviceHealth struct {
-	Name      string `json:"name"`
-	Status    string `json:"status"` // "up" | "down"
-	LatencyMs int64  `json:"latencyMs"`
+	Services      []ServiceState  `json:"services"`
 }
 
 // Stats responds to GET /api/v1/dashboard/stats.
@@ -61,21 +54,20 @@ func (h *DashboardHandler) Stats(w http.ResponseWriter, r *http.Request) {
 		{"service-order", h.loadOrders},
 		{"service-payment", h.loadRevenue},
 	}
-	stats.Services = make([]serviceHealth, len(sources))
 
 	var wg sync.WaitGroup
-	for i, source := range sources {
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		stats.Services = h.services.States(ctx)
+	}()
+	for _, source := range sources {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			health := serviceHealth{Name: source.service, Status: "up"}
-			start := time.Now()
 			if err := source.load(ctx, &stats); err != nil {
-				log.Printf("[dashboard] %s: %v", source.service, err)
-				health.Status = "down"
+				slog.WarnContext(ctx, "figures missing from the dashboard", "from", source.service, "error", err)
 			}
-			health.LatencyMs = time.Since(start).Milliseconds()
-			stats.Services[i] = health
 		}()
 	}
 	wg.Wait()

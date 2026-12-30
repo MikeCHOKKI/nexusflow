@@ -22,4 +22,5 @@ RUN vendor/bin/phpunit
 FROM base
 RUN composer dump-autoload --optimize --no-dev
 EXPOSE 50053
-CMD ["php", "-S", "0.0.0.0:50053", "server.php"]
+# -q : sans les lignes d'accès de PHP, qui ne sont pas en JSON
+CMD ["php", "-q", "-S", "0.0.0.0:50053", "server.php"]

@@ -3,7 +3,7 @@ package main
 
 import (
 	"fmt"
-	"log"
+	"log/slog"
 	"net"
 	"os"
 	"os/signal"
@@ -18,13 +18,11 @@ import (
 	"github.com/MikeCHOKKI/nexusflow/service-payment/internal/db"
 	internalgrpc "github.com/MikeCHOKKI/nexusflow/service-payment/internal/grpc"
 	"github.com/MikeCHOKKI/nexusflow/service-payment/internal/payment"
+	"github.com/MikeCHOKKI/nexusflow/shared/go/telemetry"
 )
 
 func main() {
-	log.SetFlags(log.LstdFlags | log.Lshortfile)
-	log.Println("┌──────────────────────────────────────────────┐")
-	log.Println("│  NexusFlow — Payment Service                │")
-	log.Println("└──────────────────────────────────────────────┘")
+	telemetry.SetupLogs("service-payment")
 
 	// ── Load configuration ──────────────────────────────────────
 	cfg := config.Load()
@@ -32,22 +30,20 @@ func main() {
 	// ── PostgreSQL ──────────────────────────────────────────────
 	store, err := db.NewPostgres(cfg.DatabaseURL)
 	if err != nil {
-		log.Fatalf("Failed to connect to PostgreSQL: %v", err)
+		telemetry.Fatal("cannot connect to PostgreSQL", err)
 	}
 	defer store.Close()
-	log.Println("✓ Connected to PostgreSQL")
 
 	payments := payment.NewService(store, payment.StubProvider{})
-	log.Println("✓ Payment provider initialised (stub mode)")
 
 	// ── Start gRPC server ───────────────────────────────────────
 	addr := fmt.Sprintf(":%d", cfg.GRPCPort)
 	lis, err := net.Listen("tcp", addr)
 	if err != nil {
-		log.Fatalf("Failed to listen on %s: %v", addr, err)
+		telemetry.Fatal("cannot listen", err)
 	}
 
-	grpcServer := grpc.NewServer()
+	grpcServer := grpc.NewServer(grpc.UnaryInterceptor(telemetry.UnaryServer))
 
 	// Register the PaymentService
 	paymentServer := internalgrpc.NewPaymentServer(payments)
@@ -56,17 +52,21 @@ func main() {
 	// Enable reflection for debugging (grpcurl, etc.)
 	reflection.Register(grpcServer)
 
+	telemetry.ServeMonitoring(":9090", "service-payment",
+		telemetry.Dependency{Name: "postgres", Check: store.Ping},
+	)
+
 	// ── Graceful shutdown ───────────────────────────────────────
 	go func() {
 		sigCh := make(chan os.Signal, 1)
 		signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-		sig := <-sigCh
-		log.Printf("⏳ Received signal %v, shutting down...", sig)
+		<-sigCh
+		slog.Info("shutting down")
 		grpcServer.GracefulStop()
 	}()
 
-	log.Printf("🚀 Payment service listening on %s", addr)
+	slog.Info("listening", "address", addr)
 	if err := grpcServer.Serve(lis); err != nil {
-		log.Fatalf("gRPC server failed: %v", err)
+		telemetry.Fatal("cannot serve", err)
 	}
 }

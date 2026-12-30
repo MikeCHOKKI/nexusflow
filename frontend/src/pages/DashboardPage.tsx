@@ -1,9 +1,9 @@
-import { CheckCircle, XCircle } from "@phosphor-icons/react";
 import { OrderBadge, PaidBadge } from "../components/Badge";
 import DataTable from "../components/DataTable";
 import ErrorNote from "../components/ErrorNote";
 import OrdersChart from "../components/OrdersChart";
 import PageHeader from "../components/PageHeader";
+import ServiceList from "../components/ServiceList";
 import { useRemote } from "../hooks/useRemote";
 import { dashboard } from "../lib/api";
 import { count, date, money, shortId } from "../lib/format";
@@ -69,22 +69,10 @@ export default function DashboardPage() {
 
         <section className="panel grid content-start gap-4 p-6">
           <h2 className="text-lg">Services</h2>
-          <ul className="grid gap-3">
-            {data.services.map(({ name, status, latencyMs }) => (
-              <li key={name} className="flex items-center gap-2.5">
-                {status === "up" ? (
-                  <CheckCircle size={20} weight="fill" className="text-ok" aria-hidden />
-                ) : (
-                  <XCircle size={20} weight="fill" className="text-danger" aria-hidden />
-                )}
-                <span className="flex-1">{name}</span>
-                <span className={status === "up" ? "text-ink-soft" : "font-semibold text-danger"}>
-                  {status === "up" ? `${latencyMs || "< 1"} ms` : "Ne répond pas"}
-                </span>
-              </li>
-            ))}
-          </ul>
-          <p className="text-sm text-ink-soft">Temps de réponse mesuré en chargeant cette page.</p>
+          <ServiceList services={data.services} />
+          <p className="text-sm text-ink-soft">
+            Chaque service vérifie sa base et ses dépendances au chargement de cette page.
+          </p>
         </section>
       </div>
 

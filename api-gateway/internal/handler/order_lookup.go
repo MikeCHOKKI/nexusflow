@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,12 +22,12 @@ type orderInfo struct {
 }
 
 // findOwn returns an order only if it belongs to the given user.
-func (h *OrderHandler) findOwn(orderID, userID string) (*orderInfo, error) {
+func (h *OrderHandler) findOwn(ctx context.Context, orderID, userID string) (*orderInfo, error) {
 	if orderID == "" || userID == "" {
 		return nil, errOrderNotFound
 	}
 	query := url.Values{"user_id": {userID}}
-	resp, err := orderHTTP.Get(h.restURL("/orders/" + url.PathEscape(orderID) + "?" + query.Encode()))
+	resp, err := h.read(ctx, "/orders/"+url.PathEscape(orderID)+"?"+query.Encode())
 	if err != nil {
 		return nil, err
 	}
@@ -49,18 +50,18 @@ func (h *OrderHandler) findOwn(orderID, userID string) (*orderInfo, error) {
 
 // recordPayment links an order to its payment. It tells whether this call made
 // the link: calling it again changes nothing.
-func (h *OrderHandler) recordPayment(orderID, paymentID string) (changed bool, err error) {
-	return h.tellOrder(orderID, "payment", paymentID)
+func (h *OrderHandler) recordPayment(ctx context.Context, orderID, paymentID string) (changed bool, err error) {
+	return h.tellOrder(ctx, orderID, "payment", paymentID)
 }
 
 // recordRefund marks an order as refunded.
-func (h *OrderHandler) recordRefund(orderID, paymentID string) error {
-	_, err := h.tellOrder(orderID, "refund", paymentID)
+func (h *OrderHandler) recordRefund(ctx context.Context, orderID, paymentID string) error {
+	_, err := h.tellOrder(ctx, orderID, "refund", paymentID)
 	return err
 }
 
-func (h *OrderHandler) tellOrder(orderID, action, paymentID string) (bool, error) {
-	resp, err := h.send(http.MethodPut, "/orders/"+url.PathEscape(orderID)+"/"+action, map[string]string{"payment_id": paymentID})
+func (h *OrderHandler) tellOrder(ctx context.Context, orderID, action, paymentID string) (bool, error) {
+	resp, err := h.send(ctx, http.MethodPut, "/orders/"+url.PathEscape(orderID)+"/"+action, map[string]string{"payment_id": paymentID})
 	if err != nil {
 		return false, err
 	}

@@ -4,10 +4,11 @@ package client
 import (
 	"context"
 	"fmt"
-	"log"
+	"log/slog"
 	"time"
 
 	pb "github.com/MikeCHOKKI/nexusflow/protos/gen/go/nexusflow"
+	"github.com/MikeCHOKKI/nexusflow/shared/go/telemetry"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 )
@@ -55,9 +56,6 @@ func New(userAddr, catalogAddr, orderAddr, paymentAddr string) (*Clients, error)
 	clients.Conns = append(clients.Conns, conn)
 	clients.Payment = pb.NewPaymentServiceClient(conn)
 
-	log.Printf("[grpc] clients initialised: user=%s catalog=%s order=%s payment=%s",
-		userAddr, catalogAddr, orderAddr, paymentAddr)
-
 	return clients, nil
 }
 
@@ -65,7 +63,7 @@ func New(userAddr, catalogAddr, orderAddr, paymentAddr string) (*Clients, error)
 func (c *Clients) Close() {
 	for _, conn := range c.Conns {
 		if err := conn.Close(); err != nil {
-			log.Printf("[grpc] close error: %v", err)
+			slog.Warn("gRPC connection not closed", "error", err)
 		}
 	}
 }
@@ -77,7 +75,7 @@ func dial(addr string) (*grpc.ClientConn, error) {
 		// (_grpc_config.<service>). Si le DNS de la machine ne répond pas, le
 		// premier appel à chaque service attend 20 secondes.
 		grpc.WithDisableServiceConfig(),
-		grpc.WithUnaryInterceptor(withTimeout),
+		grpc.WithChainUnaryInterceptor(withTimeout, telemetry.UnaryClient),
 	)
 }
 

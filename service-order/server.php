@@ -28,21 +28,31 @@ require_once $autoload;
 // ─── Configuration ────────────────────────────────────────────
 $config = require __DIR__ . '/config.php';
 
-// ─── Health Check (avant routing) ─────────────────────────────
+// ─── État et mesures (avant routing) ─────────────────────────────
 $uri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
 
 if ($uri === '/health') {
-    header('Content-Type: application/json');
-    echo json_encode([
-        'success' => true,
-        'data'    => [
-            'status'  => 'ok',
-            'service' => 'order-service',
-            'port'    => $config['app']['port'],
-        ],
+    $health = NexusFlow\Health::check([
+        'postgres' => static fn () => NexusFlow\Database::getInstance()->query('SELECT 1'),
+    ], [
+        'redis' => static fn () => (new NexusFlow\RedisPubSub())->ping(),
     ]);
+    http_response_code($health['status'] === 'down' ? 503 : 200);
+    header('Content-Type: application/json');
+    echo json_encode($health);
     exit;
 }
+
+// L'état des dépendances vient du dernier /health, que Docker appelle toutes les
+// 10 s : ce serveur traite une demande à la fois, une attente ici bloquerait les
+// commandes.
+if ($uri === '/metrics') {
+    header('Content-Type: text/plain; version=0.0.4; charset=utf-8');
+    echo (new NexusFlow\Metrics())->render();
+    exit;
+}
+
+NexusFlow\Telemetry::observe($_SERVER['REQUEST_METHOD'], $uri, $_SERVER['HTTP_X_REQUEST_ID'] ?? '');
 
 // ─── CORS Headers (dev) ───────────────────────────────────────
 header('Access-Control-Allow-Origin: *');
@@ -65,7 +75,7 @@ try {
 } catch (NexusFlow\OrderException $e) {
     json_response(null, $e->getMessage(), $e->httpStatus);
 } catch (\Throwable $e) {
-    error_log((string) $e);
+    NexusFlow\Telemetry::log('ERROR', 'unexpected error', NexusFlow\Telemetry::describe($e));
     http_response_code(500);
     header('Content-Type: application/json; charset=utf-8');
 

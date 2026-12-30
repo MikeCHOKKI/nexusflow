@@ -1,3 +1,12 @@
+# Chaque service dit lui-même s'il peut travailler : il interroge sa base et Redis.
+# « docker compose ps » montre le résultat. Un service en panne n'est pas relancé
+# pour autant : redémarrer ne répare pas une base absente.
+x-healthcheck: &healthcheck
+  interval: 10s
+  timeout: 5s
+  retries: 2
+  start_period: 15s
+
 services:
   # ─── Infrastructure ──────────────────────────────────────────
   postgres:
@@ -67,8 +76,18 @@ services:
       CATALOG_SERVICE_ADDR: "service-catalog:50052"
       ORDER_SERVICE_ADDR: "service-order:50053"
       PAYMENT_SERVICE_ADDR: "service-payment:50054"
+      SERVICES_HEALTH: >-
+        api-gateway=http://localhost:9090/health,
+        service-user=http://service-user:9090/health,
+        service-catalog=http://service-catalog:8082/health,
+        service-order=http://service-order:50053/health,
+        service-payment=http://service-payment:9090/health,
+        service-notify=http://service-notify:50055/health
       JWT_SECRET: ${JWT_SECRET:-nexusflow-dev-secret}
       REDIS_URL: redis://redis:6379
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/health"]
     depends_on:
       redis:
         condition: service_healthy
@@ -91,6 +110,9 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-nexusflow}:${POSTGRES_PASSWORD:-nexusflow_dev}@postgres:5432/${POSTGRES_DB:-nexusflow}
       JWT_SECRET: ${JWT_SECRET:-nexusflow-dev-secret}
       REDIS_URL: redis://redis:6379
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/health"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -106,6 +128,9 @@ services:
       GRPC_PORT: "50052"
       DATABASE_URL: postgresql://${POSTGRES_USER:-nexusflow}:${POSTGRES_PASSWORD:-nexusflow_dev}@postgres:5432/${POSTGRES_DB:-nexusflow}
       REDIS_URL: redis://redis:6379
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8082/health', timeout=4)"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -127,6 +152,9 @@ services:
       REDIS_URL: redis://redis:6379
       CATALOG_URL: "http://service-catalog:8082/api/v1/products"
       NOTIFY_CHANNEL: "nexusflow:notifications"
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:50053/health"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -141,6 +169,9 @@ services:
     environment:
       GRPC_PORT: "50054"
       DATABASE_URL: postgresql://${POSTGRES_USER:-nexusflow}:${POSTGRES_PASSWORD:-nexusflow_dev}@postgres:5432/${POSTGRES_DB:-nexusflow}
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/health"]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -155,6 +186,9 @@ services:
       SMTP_PORT: "${SMTP_PORT:-1025}"
       SMTP_FROM: ${SMTP_FROM:-noreply@nexusflow.local}
       REDIS_URL: redis://redis:6379
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:50055/health', timeout=4)"]
     depends_on:
       redis:
         condition: service_healthy
@@ -168,8 +202,21 @@ services:
       dockerfile: frontend/Dockerfile
     ports:
       - "${FRONTEND_PORT:-3000}:80"
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:80/"]
     depends_on:
       - api-gateway
+
+  # ─── Suivi ───────────────────────────────────────────────────
+  # Ouvert à cette machine seulement : ces mesures ne sont pas pour les clients.
+  prometheus:
+    image: prom/prometheus:v3.13.7
+    restart: on-failure
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9091}:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
 
 volumes:
   pgdata:

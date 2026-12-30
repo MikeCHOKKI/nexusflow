@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -117,7 +117,7 @@ func (s *AuthService) ValidateToken(ctx context.Context, tokenString string) (*m
 	if err != nil {
 		// Sans Redis, on accepte le jeton : le refuser déconnecterait tout le
 		// monde. Un compte désactivé reste refusé, car PostgreSQL le dit plus bas.
-		log.Printf("liste des jetons révoqués indisponible : %v", err)
+		slog.WarnContext(ctx, "list of revoked tokens unavailable, token accepted", "error", err)
 	}
 	if blacklisted {
 		return nil, fmt.Errorf("token revoked")

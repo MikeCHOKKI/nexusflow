@@ -3,6 +3,7 @@ package middleware
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -28,7 +29,7 @@ func RateLimit(rdb *redis.Client, ips *ClientIP) func(http.Handler) http.Handler
 			hits := pipe.Incr(r.Context(), key)
 			pipe.ExpireNX(r.Context(), key, rateLimitWindow)
 			if _, err := pipe.Exec(r.Context()); err != nil {
-				// Redis unavailable — allow the request but log.
+				slog.WarnContext(r.Context(), "Redis unavailable, rate limit not applied", "error", err)
 				next.ServeHTTP(w, r)
 				return
 			}
