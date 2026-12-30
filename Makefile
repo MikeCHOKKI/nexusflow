@@ -1,6 +1,6 @@
 SERVICES := api-gateway service-user service-payment service-catalog service-notify service-order
 
-.PHONY: help up down build proto migrate seed demo test smoke e2e monitoring logs-check outage lint logs trace ps restart clean
+.PHONY: help up down build proto migrate seed demo test smoke e2e monitoring logs-check outage audit lint logs trace ps restart clean
 
 help: ## Affiche cette aide
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | \
@@ -50,8 +50,11 @@ logs-check: ## Vérifie qu'une commande se suit dans les journaux, sans donnée 
 outage: ## Coupe puis relance Redis et vérifie que NexusFlow tient et se rétablit
 	./scripts/outage.sh
 
+audit: ## Cherche les failles connues dans les bibliothèques des quatre langages
+	./scripts/audit.sh
+
 lint: ## Vérifie le format du code Go
-	@out=$$(docker run --rm -v "$(CURDIR)":/src:ro -w /src golang:1.22-alpine gofmt -l api-gateway service-user service-payment shared/go); \
+	@out=$$(docker run --rm -v "$(CURDIR)":/src:ro -w /src golang:1.27-alpine gofmt -l api-gateway service-user service-payment shared/go); \
 	test -z "$$out" || (echo "À formater :"; echo "$$out"; exit 1)
 
 logs: ## Suit les journaux de tous les services
