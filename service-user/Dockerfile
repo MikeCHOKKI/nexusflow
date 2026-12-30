@@ -1,5 +1,5 @@
 # ─── User Service ─────────────────────────────────────────────
-FROM golang:1.22-alpine AS builder
+FROM golang:1.27-alpine AS builder
 WORKDIR /app
 
 # Code partagé, requis par les directives replace de go.mod
@@ -19,7 +19,7 @@ FROM builder AS test
 RUN go vet ./... && go test ./...
 
 # Runtime
-FROM alpine:3.19
+FROM alpine:3.25
 RUN apk --no-cache add ca-certificates tzdata
 COPY --from=builder /service /service
 EXPOSE 50051
