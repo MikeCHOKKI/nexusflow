@@ -2,335 +2,155 @@
 package handler
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
-	"sort"
+	"sync"
 	"time"
 
 	"github.com/MikeCHOKKI/nexusflow/api-gateway/internal/client"
 	pb "github.com/MikeCHOKKI/nexusflow/protos/gen/go/nexusflow"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/connectivity"
 )
 
 // DashboardHandler exposes aggregated stats for the frontend.
 type DashboardHandler struct {
 	clients  *client.Clients
-	conns    []*grpc.ClientConn
 	orderURL string
 }
 
 // NewDashboardHandler creates a handler that queries all services.
-func NewDashboardHandler(clients *client.Clients, conns []*grpc.ClientConn, orderURL string) *DashboardHandler {
-	return &DashboardHandler{clients: clients, conns: conns, orderURL: orderURL}
+func NewDashboardHandler(clients *client.Clients, orderURL string) *DashboardHandler {
+	return &DashboardHandler{clients: clients, orderURL: orderURL}
 }
 
-// ─── Types ──────────────────────────────────────────────────────
-
+// dashboardStats holds real figures only: null means that the service owning
+// the figure did not answer, so the interface never shows a zero in its place.
 type dashboardStats struct {
-	TotalProducts int             `json:"totalProducts"`
-	TotalOrders   int             `json:"totalOrders"`
-	TotalRevenue  float64         `json:"totalRevenue"`
-	TotalUsers    int             `json:"totalUsers"`
-	OrdersTrend   []trendPoint    `json:"ordersTrend"`
-	RecentOrders  []orderSummary  `json:"recentOrders"`
+	TotalProducts *int32          `json:"totalProducts"`
+	TotalUsers    *int32          `json:"totalUsers"`
+	TotalOrders   *int32          `json:"totalOrders"`
+	TotalRevenue  *float64        `json:"totalRevenue"` // completed payments
+	OrdersTrend   json.RawMessage `json:"ordersTrend"`
+	RecentOrders  json.RawMessage `json:"recentOrders"`
 	Services      []serviceHealth `json:"services"`
 }
 
-type trendPoint struct {
-	Date    string  `json:"date"`
-	Count   int     `json:"count"`
-	Revenue float64 `json:"revenue"`
-}
-
-type orderSummary struct {
-	ID              string        `json:"id"`
-	UserID          string        `json:"userId"`
-	UserName        string        `json:"userName"`
-	Items           []interface{} `json:"items"`
-	Total           float64       `json:"total"`
-	Status          string        `json:"status"`
-	PaymentMethod   string        `json:"paymentMethod"`
-	ShippingAddress string        `json:"shippingAddress"`
-	CreatedAt       string        `json:"createdAt"`
-	UpdatedAt       string        `json:"updatedAt"`
-}
-
+// serviceHealth is measured while gathering the figures. service-notify has no
+// API to call, so it is not listed.
 type serviceHealth struct {
-	Name    string `json:"name"`
-	Status  string `json:"status"`
-	Uptime  string `json:"uptime"`
-	Latency int    `json:"latency"`
+	Name      string `json:"name"`
+	Status    string `json:"status"` // "up" | "down"
+	LatencyMs int64  `json:"latencyMs"`
 }
-
-// ─── Stats ──────────────────────────────────────────────────────
 
 // Stats responds to GET /api/v1/dashboard/stats.
 func (h *DashboardHandler) Stats(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
-	stats := h.gatherStats(ctx)
+	// Each source fills its own fields, so they can run together.
+	var stats dashboardStats
+	sources := []struct {
+		service string
+		load    func(context.Context, *dashboardStats) error
+	}{
+		{"service-user", h.loadUsers},
+		{"service-catalog", h.loadProducts},
+		{"service-order", h.loadOrders},
+		{"service-payment", h.loadRevenue},
+	}
+	stats.Services = make([]serviceHealth, len(sources))
+
+	var wg sync.WaitGroup
+	for i, source := range sources {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			health := serviceHealth{Name: source.service, Status: "up"}
+			start := time.Now()
+			if err := source.load(ctx, &stats); err != nil {
+				log.Printf("[dashboard] %s: %v", source.service, err)
+				health.Status = "down"
+			}
+			health.LatencyMs = time.Since(start).Milliseconds()
+			stats.Services[i] = health
+		}()
+	}
+	wg.Wait()
+
 	writeJSON(w, http.StatusOK, stats)
 }
 
-func (h *DashboardHandler) gatherStats(ctx context.Context) dashboardStats {
-	var (
-		userCount    int
-		productCount int
-		orders       []map[string]interface{}
-		revenue      float64
-	)
-
-	// ── User count via gRPC ─────────────────────────────────────
-	usersResp, err := h.clients.User.ListUsers(ctx, &pb.ListUsersRequest{Limit: 1})
+func (h *DashboardHandler) loadUsers(ctx context.Context, stats *dashboardStats) error {
+	resp, err := h.clients.User.ListUsers(ctx, &pb.ListUsersRequest{Limit: 1})
 	if err != nil {
-		log.Printf("[dashboard] ListUsers error: %v", err)
-	} else if usersResp != nil && usersResp.Pagination != nil {
-		userCount = int(usersResp.Pagination.Total)
+		return err
 	}
-
-	// ── Product count via gRPC ──────────────────────────────────
-	prodResp, err := h.clients.Catalog.ListProducts(ctx, &pb.ListProductsRequest{Limit: 1})
-	if err != nil {
-		log.Printf("[dashboard] ListProducts error: %v", err)
-	} else if prodResp != nil && prodResp.Pagination != nil {
-		productCount = int(prodResp.Pagination.Total)
-	}
-
-	// ── Orders via REST ─────────────────────────────────────────
-	orders = h.fetchOrders(ctx)
-	revenue = 0.0
-	for _, o := range orders {
-		if amt, ok := o["total_amount"].(float64); ok {
-			revenue += amt
-		}
-	}
-
-	recent := h.buildRecentOrders(orders)
-	trend := h.buildTrend(orders)
-
-	return dashboardStats{
-		TotalProducts: productCount,
-		TotalOrders:   len(orders),
-		TotalRevenue:  revenue,
-		TotalUsers:    userCount,
-		OrdersTrend:   trend,
-		RecentOrders:  recent,
-		Services:      h.serviceHealth(),
-	}
+	total := resp.GetPagination().GetTotal()
+	stats.TotalUsers = &total
+	return nil
 }
 
-// ── Orders via REST ─────────────────────────────────────────────
-
-type orderListResponse struct {
-	Success bool `json:"success"`
-	Data    struct {
-		Orders     []map[string]interface{} `json:"orders"`
-		Pagination map[string]interface{}   `json:"pagination"`
-	} `json:"data"`
+func (h *DashboardHandler) loadProducts(ctx context.Context, stats *dashboardStats) error {
+	resp, err := h.clients.Catalog.ListProducts(ctx, &pb.ListProductsRequest{Limit: 1})
+	if err != nil {
+		return err
+	}
+	total := resp.GetPagination().GetTotal()
+	stats.TotalProducts = &total
+	return nil
 }
 
-func (h *DashboardHandler) fetchOrders(ctx context.Context) []map[string]interface{} {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://%s/orders?limit=100", h.orderURL), nil)
+func (h *DashboardHandler) loadRevenue(ctx context.Context, stats *dashboardStats) error {
+	resp, err := h.clients.Payment.ListPayments(ctx, &pb.ListPaymentsRequest{
+		Limit:  1,
+		Status: pb.PaymentStatus_PAYMENT_COMPLETED,
+	})
 	if err != nil {
-		log.Printf("[dashboard] fetch orders req: %v", err)
-		return nil
+		return err
 	}
+	total := resp.GetTotalAmount()
+	stats.TotalRevenue = &total
+	return nil
+}
 
-	resp, err := http.DefaultClient.Do(req)
+func (h *DashboardHandler) loadOrders(ctx context.Context, stats *dashboardStats) error {
+	var totals struct {
+		Total int32           `json:"total"`
+		ByDay json.RawMessage `json:"by_day"`
+	}
+	if err := h.getOrders(ctx, "/orders/stats", &totals); err != nil {
+		return err
+	}
+	var recent struct {
+		Orders json.RawMessage `json:"orders"`
+	}
+	if err := h.getOrders(ctx, "/orders?limit=5", &recent); err != nil {
+		return err
+	}
+	stats.TotalOrders = &totals.Total
+	stats.OrdersTrend = totals.ByDay
+	stats.RecentOrders = recent.Orders
+	return nil
+}
+
+// getOrders reads the "data" field of an answer of the PHP order service.
+func (h *DashboardHandler) getOrders(ctx context.Context, path string, data any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+h.orderURL+path, nil)
 	if err != nil {
-		log.Printf("[dashboard] fetch orders: %v", err)
-		return nil
+		return err
+	}
+	resp, err := orderHTTP.Do(req)
+	if err != nil {
+		return err
 	}
 	defer resp.Body.Close()
-
-	body, _ := io.ReadAll(resp.Body)
-	var parsed orderListResponse
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		log.Printf("[dashboard] parse orders: %v", err)
-		return nil
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s: status %d", path, resp.StatusCode)
 	}
-
-	if !parsed.Success {
-		return nil
-	}
-
-	return parsed.Data.Orders
-}
-
-// ── Recent orders ───────────────────────────────────────────────
-
-func (h *DashboardHandler) buildRecentOrders(orders []map[string]interface{}) []orderSummary {
-	// Sort by created_at desc
-	sort.Slice(orders, func(i, j int) bool {
-		ti, _ := orders[i]["created_at"].(string)
-		tj, _ := orders[j]["created_at"].(string)
-		return ti > tj
-	})
-
-	// Take last 5
-	if len(orders) > 5 {
-		orders = orders[:5]
-	}
-
-	result := make([]orderSummary, 0, len(orders))
-	for _, o := range orders {
-		result = append(result, orderSummary{
-			ID:              strVal(o, "id"),
-			UserID:          strVal(o, "user_id"),
-			UserName:        strVal(o, "user_id")[:8], // short ID as name fallback
-			Items:           []interface{}{},
-			Total:           floatVal(o, "total_amount"),
-			Status:          strVal(o, "status"),
-			PaymentMethod:   "wave",
-			ShippingAddress: strVal(o, "shipping_address"),
-			CreatedAt:       strVal(o, "created_at"),
-			UpdatedAt:       strVal(o, "updated_at"),
-		})
-	}
-	return result
-}
-
-// ── Trend ───────────────────────────────────────────────────────
-
-func (h *DashboardHandler) buildTrend(orders []map[string]interface{}) []trendPoint {
-	// Aggregate by day (last 7 days)
-	dayBuckets := make(map[string]*trendPoint)
-	now := time.Now()
-
-	for i := 6; i >= 0; i-- {
-		date := now.AddDate(0, 0, -i).Format("2006-01-02")
-		label := now.AddDate(0, 0, -i).Format("Mon")
-		dayBuckets[date] = &trendPoint{Date: label, Count: 0, Revenue: 0}
-	}
-
-	for _, o := range orders {
-		created := parseTime(strVal(o, "created_at"))
-		key := created.Format("2006-01-02")
-		if bucket, ok := dayBuckets[key]; ok {
-			bucket.Count++
-			bucket.Revenue += floatVal(o, "total_amount")
-		}
-	}
-
-	result := make([]trendPoint, 0, 7)
-	for i := 6; i >= 0; i-- {
-		date := now.AddDate(0, 0, -i).Format("2006-01-02")
-		label := now.AddDate(0, 0, -i).Format("Mon")
-		if b, ok := dayBuckets[date]; ok {
-			result = append(result, *b)
-		} else {
-			result = append(result, trendPoint{Date: label, Count: 0, Revenue: 0})
-		}
-	}
-	return result
-}
-
-// ── Service health ──────────────────────────────────────────────
-
-func (h *DashboardHandler) serviceHealth() []serviceHealth {
-	serviceNames := []string{
-		"api-gateway", "service-user", "service-catalog",
-		"service-order", "service-payment", "service-notify",
-	}
-
-	result := make([]serviceHealth, 0, len(serviceNames))
-	for _, name := range serviceNames {
-		result = append(result, serviceHealth{
-			Name:    name,
-			Status:  "healthy",
-			Uptime:  "99.9%",
-			Latency: 5,
-		})
-	}
-
-	// Update gRPC connection based health
-	grpcServices := []struct {
-		name string
-		conn *grpc.ClientConn
-	}{
-		{"service-user", h.conns[0]},
-		{"service-catalog", h.conns[1]},
-		{"service-order", h.conns[2]},
-		{"service-payment", h.conns[3]},
-	}
-
-	for i, s := range grpcServices {
-		state := "healthy"
-		latency := 5
-		switch s.conn.GetState() {
-		case connectivity.Ready:
-			state = "healthy"
-			latency = 8
-		case connectivity.Connecting:
-			state = "degraded"
-			latency = 25
-		case connectivity.TransientFailure:
-			state = "down"
-			latency = 0
-		default:
-			state = "degraded"
-			latency = 15
-		}
-		for j := range result {
-			if result[j].Name == s.name {
-				result[j].Status = state
-				result[j].Latency = latency
-				break
-			}
-		}
-		_ = i
-	}
-
-	return result
-}
-
-// ── Helpers ─────────────────────────────────────────────────────
-
-func strVal(m map[string]interface{}, key string) string {
-	if v, ok := m[key].(string); ok {
-		return v
-	}
-	b, _ := json.Marshal(m[key])
-	return string(bytes.Trim(b, `"`))
-}
-
-func floatVal(m map[string]interface{}, key string) float64 {
-	switch v := m[key].(type) {
-	case float64:
-		return v
-	case int:
-		return float64(v)
-	case string:
-		var f float64
-		fmt.Sscanf(v, "%f", &f)
-		return f
-	}
-	return 0
-}
-
-func parseTime(s string) time.Time {
-	t, err := time.Parse(time.RFC3339, s)
-	if err == nil {
-		return t
-	}
-	t, err = time.Parse("2006-01-02T15:04:05.999999-07:00", s)
-	if err == nil {
-		return t
-	}
-	t, err = time.Parse("2006-01-02 15:04:05.999999-07:00", s)
-	if err == nil {
-		return t
-	}
-	t, err = time.Parse("2006-01-02 15:04:05.999999-07:00", s)
-	if err == nil {
-		return t
-	}
-	return time.Now()
+	return json.NewDecoder(resp.Body).Decode(&struct {
+		Data any `json:"data"`
+	}{data})
 }

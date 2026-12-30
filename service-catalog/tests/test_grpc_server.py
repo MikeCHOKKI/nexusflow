@@ -40,6 +40,9 @@ class FakeDB:
         self.list_args = kwargs
         return [PRODUCT], 1
 
+    async def list_categories(self):
+        return ["Accessoires", "Audio"]
+
 
 class FakeContext:
     code = None
@@ -97,6 +100,13 @@ async def test_taille_de_page_bornee(servicer, db, asked, used):
     await servicer.ListProducts(catalog_pb2.ListProductsRequest(limit=asked), FakeContext())
     assert db.list_args["limit"] == used
     assert db.list_args["page"] == 1
+
+
+async def test_les_categories_sont_celles_de_tout_le_catalogue(servicer):
+    page = await servicer.ListProducts(
+        catalog_pb2.ListProductsRequest(category="Audio"), FakeContext()
+    )
+    assert list(page.categories) == ["Accessoires", "Audio"]
 
 
 async def test_modification_partielle(servicer, db):

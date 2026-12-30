@@ -32,7 +32,7 @@ Chaque service est autonome, dockerisé, et communique via des protocoles léger
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │                        🌐 Frontend                              │
-│                  React + Tailwind + Recharts                    │
+│                  React + Tailwind                               │
 │                        :5173 / :3000                            │
 └──────────────────────────┬──────────────────────────────────────┘
                            │ HTTP REST
@@ -120,8 +120,7 @@ FastAPI · Gorilla Mux · pgx/v5
 </td>
 <td width="33%" valign="top"><strong>Frontend</strong><br/>
 React 19 · TypeScript 5.6 · Vite 6<br/>
-Tailwind CSS v4 · Motion · Recharts<br/>
-Phosphor Icons
+Tailwind CSS v4 · Phosphor Icons
 </td>
 <td width="33%" valign="top"><strong>Infra</strong><br/>
 Docker · Docker Compose<br/>
@@ -138,7 +137,7 @@ MailHog · gRPC · Protobuf
 | Go (gateway, user, payment) | `go-redis`, `pgx`, `jwt-go`, `grpc` | `go.mod` / `go.sum` |
 | Python (catalog, notify) | `fastapi`, `asyncpg`, `grpcio`, `aiosmtplib` | `requirements.txt` |
 | PHP (order) | `predis/predis` | `composer.json` |
-| Frontend | `react`, `motion`, `recharts`, `phosphor-icons` | `package.json` |
+| Frontend | `react`, `tailwindcss`, `phosphor-icons` | `package.json` |
 
 ---
 
@@ -232,16 +231,17 @@ curl http://localhost:8080/health
 
 ## 📊 Dashboard
 
-Le dashboard NexusFlow offre une interface professionnelle pour visualiser et interagir avec l'ensemble des microservices :
+L'interface demande de se connecter, et le menu suit le rôle du compte. Elle n'affiche que ce que les services
+répondent : un chiffre manquant est dit « Indisponible », et un refus du serveur reste à l'écran
+([ADR 005](docs/adr/005-interface-honnete.md)).
 
-| Page | Fonctionnalités |
-|------|----------------|
-| **Dashboard** | Stats clés (produits, commandes, revenus, users), graphique d'évolution, statut des services en temps réel |
-| **Produits** | CRUD complet, recherche, filtres, pagination |
-| **Commandes** | Workflow de statuts (pending → delivered), détails, mise à jour |
-| **Paiements** | Transactions, méthodes multiples (Wave, Orange Money, MTN, Visa), remboursement |
-| **Utilisateurs** | Gestion des rôles, activation/désactivation |
-| **Paramètres** | Configuration, API URL, notifications |
+| Page | Administrateur | Client |
+|------|----------------|--------|
+| **Tableau de bord** | Argent encaissé, totaux, commandes des 7 derniers jours, temps de réponse des services | |
+| **Produits** | Recherche, filtre, ajout, modification, suppression | Consultation |
+| **Commandes** | Toutes les commandes, changement de statut, annulation | Les siennes |
+| **Paiements** | Tous les paiements, remboursement | Les siens |
+| **Utilisateurs** | Liste, activation et désactivation | |
 
 ---
 

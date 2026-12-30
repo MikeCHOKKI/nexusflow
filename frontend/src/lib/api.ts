@@ -1,319 +1,282 @@
-import type {
-  ApiResponse,
-  AuthResponse,
-  DashboardStats,
-  LoginRequest,
-  Order,
-  OrderStatus,
-  PaginatedResponse,
-  Payment,
-  PaymentStatus,
-  Product,
-  ProductInput,
-  RegisterRequest,
-  User,
-} from "./types";
+/* L'API renvoie les énumérations en nombres, omet les champs à zéro et range les
+   dates dans `metadata`. Tout est converti ici, sans jamais compléter par une
+   valeur inventée : ce qui manque vaut null et l'écran le dit. */
 
-/* ─── Config ─── */
 const BASE_URL = "/api/v1";
-
-/* ─── Token management ─── */
 const TOKEN_KEY = "nexusflow_token";
+export const PAGE_SIZE = 20;
+const MAX_WAIT_MS = 15_000;
 
-export function getToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+/* ─── Types de l'interface ─── */
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  isAdmin: boolean;
+  isActive: boolean;
+  createdAt: string | null;
 }
 
-export function setToken(token: string): void {
-  localStorage.setItem(TOKEN_KEY, token);
+export interface Product {
+  id: string;
+  name: string;
+  description: string;
+  price: number;
+  currency: string;
+  stock: number;
+  category: string;
+  isActive: boolean;
 }
 
-export function clearToken(): void {
-  localStorage.removeItem(TOKEN_KEY);
+export interface ProductInput {
+  name: string;
+  description: string;
+  price: number;
+  stock: number;
+  category: string;
+  is_active?: boolean;
 }
 
-/* ─── HTTP helpers ─── */
-class ApiError extends Error {
-  status: number;
+export const ORDER_STATUSES = [
+  "pending", "confirmed", "processing", "shipped", "delivered", "cancelled", "refunded",
+] as const;
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
-  constructor(message: string, status: number) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
+export interface Order {
+  id: string;
+  customerName: string | null;
+  customerEmail: string | null;
+  items: { productId: string; name: string; quantity: number; unitPrice: number }[];
+  total: number;
+  currency: string;
+  status: OrderStatus;
+  paid: boolean;
+  shippingAddress: string;
+  createdAt: string | null;
+}
+
+// L'ordre est celui des numéros de protos/payment.proto.
+const METHODS = ["unknown", "orange_money", "mtn_momo", "wave", "visa", "mastercard"] as const;
+export const PAYMENT_STATUSES = ["unknown", "initiated", "processing", "completed", "failed", "refunded"] as const;
+export type PaymentMethod = (typeof METHODS)[number];
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
+
+export interface Payment {
+  id: string;
+  orderId: string;
+  amount: number;
+  currency: string;
+  method: PaymentMethod;
+  status: PaymentStatus;
+  reference: string | null;
+  createdAt: string | null;
+}
+
+export interface Page<T> {
+  items: T[];
+  total: number;
+  totalPages: number;
+}
+
+/** null : le service qui détient ce chiffre n'a pas répondu. */
+export interface DashboardStats {
+  totalProducts: number | null;
+  totalOrders: number | null;
+  totalRevenue: number | null;
+  totalUsers: number | null;
+  ordersTrend: { date: string; count: number }[] | null;
+  recentOrders: Order[] | null;
+  services: { name: string; status: "up" | "down"; latencyMs: number }[];
+}
+
+/* ─── Session ─── */
+let sessionExpired = () => {};
+export const onSessionExpired = (callback: () => void) => {
+  sessionExpired = callback;
+};
+export const hasToken = () => localStorage.getItem(TOKEN_KEY) !== null;
+export const clearToken = () => localStorage.removeItem(TOKEN_KEY);
+
+/* ─── Erreurs ─── */
+const KNOWN_MESSAGES: Record<string, string> = {
+  "invalid email or password": "E-mail ou mot de passe incorrect.",
+  "only a completed payment can be refunded": "Seul un paiement accepté peut être remboursé.",
+  "cannot toggle your own status": "Vous ne pouvez pas désactiver votre propre compte.",
+};
+
+function explain(status: number, message: string): string {
+  if (KNOWN_MESSAGES[message]) return KNOWN_MESSAGES[message];
+  if (status === 401) return "Votre session a expiré. Reconnectez-vous.";
+  if (status === 403) return "Cette action est réservée à un administrateur.";
+  if (status === 404) return "Cet élément n'existe plus.";
+  if (status === 429) return "Trop de demandes en peu de temps. Réessayez dans une minute.";
+  if (status >= 502) return "Le service ne répond pas. Réessayez dans un instant.";
+  if (status >= 500) return "Le serveur a rencontré une erreur. Rien n'a été confirmé.";
+  return message ? `Demande refusée : ${message}` : "Demande refusée par le serveur.";
+}
+
+export const messageOf = (error: unknown) =>
+  error instanceof Error ? error.message : "Une erreur inattendue est survenue.";
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  // La passerelle répond en 8 s au pire ; au-delà, elle est injoignable.
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), MAX_WAIT_MS);
+  let response: Response;
+  try {
+    response = await fetch(BASE_URL + path, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: abort.signal,
+    });
+  } catch {
+    if (!abort.signal.aborted) throw new Error("Le serveur est injoignable. Vérifiez votre connexion.");
+    const harmless = method === "GET" || path === "/auth/login";
+    throw new Error(
+      "Le serveur met trop de temps à répondre. " +
+        (harmless ? "Réessayez dans un instant." : "Vérifiez si l'action a eu lieu avant de recommencer."),
+    );
+  } finally {
+    clearTimeout(timer);
   }
-}
-
-async function request<T>(
-  path: string,
-  options: RequestInit = {},
-): Promise<T> {
-  const token = getToken();
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    ...(options.headers as Record<string, string>),
-  };
-
-  if (token) {
-    headers["Authorization"] = `Bearer ${token}`;
-  }
-
-  const response = await fetch(`${BASE_URL}${path}`, {
-    ...options,
-    headers,
-  });
-
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    const message = (body as { error?: string }).error ?? response.statusText;
-    throw new ApiError(message, response.status);
-  }
-
   if (response.status === 204) return undefined as T;
 
-  const raw = await response.json() as { success: boolean; data: unknown; error?: string };
-
-  // Unwrap the {success, data, error} envelope
-  if (!raw.success) {
-    throw new ApiError(raw.error ?? "Unknown error", response.status);
+  const envelope = (await response.json().catch(() => null)) as { data?: unknown } | null;
+  if (!response.ok || !envelope) {
+    if (response.status === 401 && token) {
+      clearToken();
+      sessionExpired();
+    }
+    const { message = "" } = (envelope?.data ?? {}) as { message?: string };
+    throw new Error(explain(response.ok ? 502 : response.status, message));
   }
-
-  return raw.data as T;
+  return envelope.data as T;
 }
 
-/* ─── Auth API ─── */
+/* ─── Conversions ─── */
+type Raw = Record<string, unknown>;
+const text = (value: unknown) => (typeof value === "string" ? value : "");
+const textOrNull = (value: unknown) => text(value) || null;
+const number = (value: unknown) => Number(value ?? 0);
+const list = (value: unknown) => (Array.isArray(value) ? (value as Raw[]) : []);
+
+/** PostgreSQL écrit « 2026-12-29 10:05:00.123456+00 », que Safari et Firefox refusent. */
+export function toDate(value: unknown): string | null {
+  const iso = text(value).replace(" ", "T").replace(/\.\d+/, "").replace(/([+-]\d{2})$/, "$1:00");
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+const createdAt = (raw: Raw) => toDate((raw.metadata as Raw | undefined)?.created_at ?? raw.created_at);
+
+const toUser = (u: Raw): User => ({
+  id: text(u.id),
+  email: text(u.email),
+  name: text(u.name) || text(u.email),
+  isAdmin: u.role === "admin",
+  isActive: u.is_active === true,
+  createdAt: createdAt(u),
+});
+
+const toProduct = (p: Raw): Product => ({
+  id: text(p.id),
+  name: text(p.name),
+  description: text(p.description),
+  price: number(p.price),
+  currency: text(p.currency),
+  stock: number(p.stock),
+  category: text(p.category),
+  isActive: p.is_active === true,
+});
+
+const toOrder = (o: Raw): Order => ({
+  id: text(o.id),
+  customerName: textOrNull(o.customer_name),
+  customerEmail: textOrNull(o.customer_email),
+  items: list(o.items).map((item) => ({
+    productId: text(item.product_id),
+    name: text(item.product_name),
+    quantity: number(item.quantity),
+    unitPrice: number(item.unit_price),
+  })),
+  total: number(o.total_amount),
+  currency: text(o.currency),
+  status: text(o.status) as OrderStatus,
+  paid: Boolean(o.payment_id),
+  shippingAddress: text(o.shipping_address),
+  createdAt: createdAt(o),
+});
+
+const toPayment = (p: Raw): Payment => ({
+  id: text(p.id),
+  orderId: text(p.order_id),
+  amount: number(p.amount),
+  currency: text(p.currency),
+  method: METHODS[number(p.method)] ?? "unknown",
+  status: PAYMENT_STATUSES[number(p.status)] ?? "unknown",
+  reference: textOrNull(p.transaction_ref),
+  createdAt: createdAt(p),
+});
+
+function toPage<T>(raw: Raw, key: string, convert: (item: Raw) => T): Page<T> {
+  const total = number((raw.pagination as Raw | undefined)?.total);
+  return { items: list(raw[key]).map(convert), total, totalPages: Math.ceil(total / PAGE_SIZE) };
+}
+
+function query(params: Record<string, string | number>): string {
+  const filled = Object.entries(params).filter(([, value]) => value !== "");
+  return new URLSearchParams([...filled.map(([k, v]) => [k, String(v)]), ["limit", String(PAGE_SIZE)]]).toString();
+}
+
+/* ─── Appels ─── */
 export const auth = {
-  login: (data: LoginRequest) =>
-    request<ApiResponse<AuthResponse>>("/auth/login", {
-      method: "POST",
-      body: JSON.stringify(data),
-    }),
-
-  register: (data: RegisterRequest) =>
-    request<ApiResponse<AuthResponse>>("/auth/register", {
-      method: "POST",
-      body: JSON.stringify(data),
-    }),
-
-  getMe: () => request<ApiResponse<User>>("/auth/me"),
+  async login(email: string, password: string): Promise<User> {
+    clearToken();
+    const raw = await request<{ token: string; user: Raw }>("POST", "/auth/login", { email, password });
+    localStorage.setItem(TOKEN_KEY, raw.token);
+    return toUser(raw.user);
+  },
+  me: async () => toUser(await request<Raw>("GET", "/auth/me")),
 };
 
-/* ─── Products API ─── */
 export const products = {
-  list: async (params?: { page?: number; limit?: number; search?: string; category?: string }) => {
-    const q = new URLSearchParams();
-    if (params?.page) q.set("page", String(params.page));
-    if (params?.limit) q.set("limit", String(params.limit));
-    if (params?.search) q.set("search", params.search);
-    if (params?.category) q.set("category", params.category);
-
-    const raw = await request<{ products: Product[]; pagination: { total: number; page: number; limit: number; total_pages: number } }>(`/products?${q.toString()}`);
-
-    return {
-      data: raw.products.map(adaptProduct),
-      total: raw.pagination.total,
-      page: raw.pagination.page,
-      limit: raw.pagination.limit,
-      totalPages: raw.pagination.total_pages,
-    } as PaginatedResponse<Product>;
+  async list(params: { page: number; search: string; category: string }) {
+    const raw = await request<Raw>("GET", `/products?${query(params)}`);
+    return { ...toPage(raw, "products", toProduct), categories: (raw.categories ?? []) as string[] };
   },
-
-  get: async (id: string) => {
-    const raw = await request<Product>(`/products/${id}`);
-    return { data: adaptProduct(raw) } as ApiResponse<Product>;
-  },
-
-  create: async (data: ProductInput) => {
-    const raw = await request<Product>("/products", {
-      method: "POST",
-      body: JSON.stringify(data),
-    });
-    return { data: adaptProduct(raw) } as ApiResponse<Product>;
-  },
-
-  update: async (id: string, data: Partial<ProductInput>) => {
-    const raw = await request<Product>(`/products/${id}`, {
-      method: "PUT",
-      body: JSON.stringify(data),
-    });
-    return { data: adaptProduct(raw) } as ApiResponse<Product>;
-  },
-
-  delete: (id: string) =>
-    request<null>(`/products/${id}`, { method: "DELETE" }),
+  create: (input: ProductInput) => request<Raw>("POST", "/products", input),
+  update: (id: string, input: ProductInput) => request<Raw>("PUT", `/products/${id}`, input),
+  remove: (id: string) => request<void>("DELETE", `/products/${id}`),
 };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function adaptProduct(p: any): Product {
-  return {
-    id: String(p.id ?? ""),
-    name: String(p.name ?? ""),
-    description: String(p.description ?? ""),
-    price: Number(p.price ?? 0),
-    stock: Number(p.stock ?? 0),
-    category: String(p.category ?? ""),
-    status: (p.is_active === false || p.is_active === null) ? "inactive" : "active",
-    image: String(p.image_url ?? ""),
-    createdAt: String(p.created_at ?? p.createdAt ?? ""),
-    updatedAt: String(p.updated_at ?? p.updatedAt ?? ""),
-  };
-}
-
-/* ─── Orders API ─── */
 export const orders = {
-  list: async (params?: { page?: number; limit?: number; status?: OrderStatus }) => {
-    const q = new URLSearchParams();
-    if (params?.page) q.set("page", String(params.page));
-    if (params?.limit) q.set("limit", String(params.limit));
-    if (params?.status) q.set("status", params.status);
-
-    const raw = await request<{ orders: Record<string, unknown>[]; pagination: { total: number; page: number; limit: number; total_pages: number } }>(`/orders?${q.toString()}`);
-
-    return {
-      data: raw.orders.map(adaptOrder),
-      total: raw.pagination.total,
-      page: raw.pagination.page,
-      limit: raw.pagination.limit,
-      totalPages: raw.pagination.total_pages,
-    } as PaginatedResponse<Order>;
-  },
-
-  get: async (id: string) => {
-    const raw = await request<Record<string, unknown>>(`/orders/${id}`);
-    return { data: adaptOrder(raw) } as ApiResponse<Order>;
-  },
-
-  updateStatus: async (id: string, status: OrderStatus) => {
-    const raw = await request<Record<string, unknown>>(`/orders/${id}/status`, {
-      method: "PUT",
-      body: JSON.stringify({ status }),
-    });
-    return { data: adaptOrder(raw) } as ApiResponse<Order>;
-  },
+  list: async (params: { page: number; status: OrderStatus | "" }) =>
+    toPage(await request<Raw>("GET", `/orders?${query(params)}`), "orders", toOrder),
+  setStatus: async (id: string, status: OrderStatus) =>
+    toOrder(await request<Raw>("PUT", `/orders/${id}/status`, { status })),
 };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function adaptOrder(o: any): Order {
-  return {
-    id: String(o.id ?? ""),
-    userId: String(o.user_id ?? o.userId ?? ""),
-    userName: String(o.user_name ?? o.userName ?? o.user_id ?? "").slice(0, 8),
-    items: Array.isArray(o.items) ? o.items.map(adaptItem) : [],
-    total: Number(o.total_amount ?? o.total ?? 0),
-    status: String(o.status ?? "pending") as OrderStatus,
-    paymentMethod: String(o.payment_method ?? o.paymentMethod ?? "wave") as Order["paymentMethod"],
-    shippingAddress: String(o.shipping_address ?? o.shippingAddress ?? ""),
-    createdAt: String(o.created_at ?? o.createdAt ?? ""),
-    updatedAt: String(o.updated_at ?? o.updatedAt ?? ""),
-  };
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function adaptItem(i: any): Order["items"][0] {
-  return {
-    productId: String(i.product_id ?? i.productId ?? ""),
-    productName: String(i.product_name ?? i.productName ?? ""),
-    quantity: Number(i.quantity ?? 0),
-    unitPrice: Number(i.unit_price ?? i.unitPrice ?? 0),
-  };
-}
-
-/* ─── Payments API ─── */
 export const payments = {
-  list: async (params?: { page?: number; limit?: number; status?: PaymentStatus }) => {
-    const q = new URLSearchParams();
-    if (params?.page) q.set("page", String(params.page));
-    if (params?.limit) q.set("limit", String(params.limit));
-    if (params?.status) q.set("status", params.status);
-
-    const raw = await request<{ payments: Record<string, unknown>[]; pagination: { total: number; page: number; limit: number; total_pages: number } }>(`/payments?${q.toString()}`);
-    // Payments endpoint doesn't exist on the PHP service — fallback to empty
-    return {
-      data: raw?.payments?.map(adaptPayment) ?? [],
-      total: raw?.pagination?.total ?? 0,
-      page: raw?.pagination?.page ?? 1,
-      limit: raw?.pagination?.limit ?? 20,
-      totalPages: raw?.pagination?.total_pages ?? 0,
-    } as PaginatedResponse<Payment>;
+  async list({ page, status }: { page: number; status: PaymentStatus | "" }) {
+    const filter = status && `PAYMENT_${status.toUpperCase()}`;
+    return toPage(await request<Raw>("GET", `/payments?${query({ page, status: filter })}`), "payments", toPayment);
   },
-
-  process: async (orderId: string, method: string) => {
-    const raw = await request<Record<string, unknown>>("/payments", {
-      method: "POST",
-      body: JSON.stringify({ order_id: orderId, method }),
-    });
-    return { data: adaptPayment(raw) } as ApiResponse<Payment>;
-  },
-
-  refund: async (id: string) => {
-    const raw = await request<Record<string, unknown>>(`/payments/${id}/refund`, {
-      method: "POST",
-    });
-    return { data: adaptPayment(raw) } as ApiResponse<Payment>;
-  },
+  refund: (id: string, reason: string) => request<Raw>("POST", `/payments/${id}/refund`, { reason }),
 };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function adaptPayment(p: any): Payment {
-  return {
-    id: String(p.id ?? ""),
-    orderId: String(p.order_id ?? p.orderId ?? ""),
-    userId: String(p.user_id ?? p.userId ?? ""),
-    amount: Number(p.amount ?? 0),
-    method: String(p.method ?? p.payment_method ?? "wave") as Payment["method"],
-    status: String(p.status ?? "pending") as PaymentStatus,
-    transactionRef: String(p.transaction_ref ?? p.transactionRef ?? ""),
-    createdAt: String(p.created_at ?? p.createdAt ?? ""),
-    updatedAt: String(p.updated_at ?? p.updatedAt ?? ""),
-  };
-}
-
-/* ─── Users API (admin) ─── */
 export const users = {
-  list: async (params?: { page?: number; limit?: number }) => {
-    const q = new URLSearchParams();
-    if (params?.page) q.set("page", String(params.page));
-    if (params?.limit) q.set("limit", String(params.limit));
-
-    const raw = await request<{ users: Record<string, unknown>[]; pagination: { total: number; page: number; limit: number; total_pages: number } }>(`/users?${q.toString()}`);
-
-    return {
-      data: raw.users.map(adaptUser),
-      total: raw.pagination.total,
-      page: raw.pagination.page,
-      limit: raw.pagination.limit,
-      totalPages: raw.pagination.total_pages,
-    } as PaginatedResponse<User>;
-  },
-
-  toggleStatus: async (id: string) => {
-    const raw = await request<Record<string, unknown>>(`/users/${id}/toggle-status`, {
-      method: "PATCH",
-    });
-    return { data: adaptUser(raw) } as ApiResponse<User>;
-  },
+  list: async (params: { page: number }) =>
+    toPage(await request<Raw>("GET", `/users?${query(params)}`), "users", toUser),
+  toggleStatus: (id: string) => request<Raw>("PATCH", `/users/${id}/toggle-status`),
 };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function adaptUser(u: any): User {
-  return {
-    id: String(u.id ?? ""),
-    email: String(u.email ?? ""),
-    name: String(u.name ?? ""),
-    role: String(u.role ?? "viewer") as User["role"],
-    status: (u.is_active === false || u.is_active === null) ? "inactive" : "active",
-    createdAt: String(u.created_at ?? u.createdAt ?? ""),
-    updatedAt: String(u.updated_at ?? u.updatedAt ?? ""),
-  };
-}
-
-/* ─── Dashboard API ─── */
 export const dashboard = {
-  stats: () => request<DashboardStats>("/dashboard/stats"),
+  async stats(): Promise<DashboardStats> {
+    const raw = await request<DashboardStats & { recentOrders: Raw[] | null }>("GET", "/dashboard/stats");
+    return { ...raw, recentOrders: raw.recentOrders?.map(toOrder) ?? null };
+  },
 };
-
-/* ─── Health check ─── */
-export const health = {
-  all: () => request<{ services: { name: string; status: string; uptime: string; latency: number }[] }>("/health"),
-};
-
-export { ApiError };

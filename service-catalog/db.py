@@ -158,6 +158,14 @@ class Database:
 
             return [_row_to_dict(r) for r in rows], total or 0
 
+    async def list_categories(self) -> list[str]:
+        """Liste les catégories présentes dans le catalogue."""
+        async with self.pool.acquire() as conn:  # type: ignore[union-attr]
+            rows = await conn.fetch(
+                "SELECT DISTINCT category FROM catalog.products ORDER BY category"
+            )
+            return [r["category"] for r in rows]
+
     async def update_product(self, product_id: str, data: dict) -> Optional[dict]:
         """Met à jour partiellement un produit.
 

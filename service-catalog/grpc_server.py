@@ -159,6 +159,7 @@ class CatalogServiceServicer(catalog_pb2_grpc.CatalogServiceServicer):
                     limit=limit,
                     total=total,
                 ),
+                categories=await db.list_categories(),
             )
         except Exception as exc:
             logger.error("gRPC ListProducts failed: %s", exc)

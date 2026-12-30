@@ -51,6 +51,7 @@ message ListProductsRequest {
 message ListProductsResponse {
   repeated Product products = 1;
   Pagination pagination = 2;
+  repeated string categories = 3;  // toutes celles du catalogue, sans filtre
 }
 
 // Un champ absent n'est pas modifié.

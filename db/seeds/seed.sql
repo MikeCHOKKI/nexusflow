@@ -31,16 +31,17 @@ INSERT INTO catalog.products (id, name, description, price, currency, category, 
 ON CONFLICT (id) DO NOTHING;
 
 -- ─── Orders ──────────────────────────────────────────────────
-INSERT INTO orders.orders (id, user_id, total_amount, currency, status, shipping_address, payment_id)
+INSERT INTO orders.orders (id, user_id, total_amount, currency, status, shipping_address, payment_id,
+                           customer_email, customer_name)
 VALUES
     ('c0000000-0000-0000-0000-000000000001',
      'a0000000-0000-0000-0000-000000000002',
      525000, 'XOF', 'delivered', 'Cotonou, Bénin — Quartier Haie Vive',
-     'd0000000-0000-0000-0000-000000000001'),
+     'd0000000-0000-0000-0000-000000000001', 'alice@example.com', 'Alice Koné'),
     ('c0000000-0000-0000-0000-000000000002',
      'a0000000-0000-0000-0000-000000000003',
      850000, 'XOF', 'processing', 'Dakar, Sénégal — Sacré Cœur 3',
-     'd0000000-0000-0000-0000-000000000002')
+     'd0000000-0000-0000-0000-000000000002', 'bob@example.com', 'Bob Traoré')
 ON CONFLICT (id) DO NOTHING;
 
 -- Identifiants fixes : sans eux, relancer le script dupliquait les articles.
@@ -64,5 +65,5 @@ VALUES
     ('d0000000-0000-0000-0000-000000000002',
      'c0000000-0000-0000-0000-000000000002',
      'a0000000-0000-0000-0000-000000000003',
-     850000, 'XOF', 'orange_money', 'processing', 'OM-TX-2024-002')
+     850000, 'XOF', 'orange_money', 'completed', 'OM-TX-2024-002')
 ON CONFLICT (id) DO NOTHING;

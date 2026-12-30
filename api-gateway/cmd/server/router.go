@@ -28,7 +28,7 @@ func newRouter(cfg *config.Config, clients *client.Clients, rdb *redis.Client) *
 	orderH := handler.NewOrderHandler(cfg.OrderServiceAddr)
 	paymentH := handler.NewPaymentHandler(clients, rdb, cfg.OrderServiceAddr)
 	usersH := handler.NewUsersHandler(clients)
-	dashboardH := handler.NewDashboardHandler(clients, clients.Conns, cfg.OrderServiceAddr)
+	dashboardH := handler.NewDashboardHandler(clients, cfg.OrderServiceAddr)
 
 	// ── Routes ─────────────────────────────────────────────────
 
