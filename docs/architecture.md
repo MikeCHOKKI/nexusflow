@@ -41,7 +41,9 @@ graph TB
     US --> PG
     CS --> PG
     OS --> PG
-    PS --> RD
+    PS --> PG
+    GW -->|Pub/Sub| RD
+    PM[Prometheus] -.->|mesures| GW & US & CS & OS & PS & NS
 ```
 
 ## Protocoles
@@ -87,7 +89,9 @@ Chaque service a son propre schéma PostgreSQL, ses dépendances, son cycle de v
 Les notifications sont asynchrones via Redis Pub/Sub.
 
 ### 4. Health Check
-Chaque service expose un endpoint de santé, agrégé par l'API Gateway.
+Chaque service interroge ses propres dépendances et répond `up`, `degraded` ou `down` ; l'API Gateway rassemble les
+réponses. Un identifiant par demande relie les journaux, et Prometheus lit les mesures de chaque service
+([ADR 006](adr/006-journaux-mesures-et-etat.md)).
 
 ### 5. Graceful Shutdown
 Tous les services capturent SIGINT/SIGTERM pour un arrêt propre.

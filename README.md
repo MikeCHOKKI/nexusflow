@@ -172,6 +172,7 @@ make ps
 | **API Gateway** | [http://localhost:8080](http://localhost:8080) |
 | **Health Check** | [http://localhost:8080/health](http://localhost:8080/health) |
 | **MailHog (UI)** | [http://localhost:8026](http://localhost:8026) |
+| **Prometheus** | [http://localhost:9091](http://localhost:9091) |
 | **PostgreSQL** | `localhost:5433` (nexusflow/nexusflow_dev) |
 | **Redis** | `localhost:6380` |
 
@@ -183,7 +184,7 @@ make down
 make clean
 ```
 
-PostgreSQL, Redis et MailHog ne sont joignables que depuis ta machine, et les services internes n'ont aucun port
+PostgreSQL, Redis, MailHog et Prometheus ne sont joignables que depuis ta machine, et les services internes n'ont aucun port
 ouvert : tout passe par la passerelle.
 
 ### Seed Credentials
@@ -237,11 +238,29 @@ répondent : un chiffre manquant est dit « Indisponible », et un refus du serv
 
 | Page | Administrateur | Client |
 |------|----------------|--------|
-| **Tableau de bord** | Argent encaissé, totaux, commandes des 7 derniers jours, temps de réponse des services | |
+| **Tableau de bord** | Argent encaissé, totaux, commandes des 7 derniers jours, état réel des services | |
 | **Produits** | Recherche, filtre, ajout, modification, suppression | Consultation |
 | **Commandes** | Toutes les commandes, changement de statut, annulation | Les siennes |
 | **Paiements** | Tous les paiements, remboursement | Les siens |
 | **Utilisateurs** | Liste, activation et désactivation | |
+
+---
+
+## 🔎 Suivre et surveiller
+
+Chaque demande reçoit un identifiant, rendu dans l'en-tête `X-Request-ID` et affiché à l'écran en cas de panne. Il se
+retrouve dans les journaux de tous les services traversés ([ADR 006](docs/adr/006-journaux-mesures-et-etat.md)) :
+
+```bash
+make trace ID=498fbf3d26201b69
+```
+
+| Question | Réponse |
+|----------|---------|
+| Quel service est en panne ? | Tableau de bord, `docker compose ps` ou [`/health`](http://localhost:8080/health) |
+| Que lui manque-t-il ? | Tableau de bord, ou `nexusflow_dependency_up == 0` dans [Prometheus](http://localhost:9091) |
+| Quelles demandes échouent ? | `sum by (service, operation, code) (increase(nexusflow_request_duration_seconds_count[5m]))` |
+| Des e-mails sont-ils perdus ? | `nexusflow_emails_total{result="failed"}` |
 
 ---
 
@@ -257,6 +276,9 @@ nexusflow/
 ├── service-notify/        # Python — Notifications emails
 ├── frontend/              # React + Tailwind — Dashboard
 ├── protos/                # Définitions Protobuf partagées
+├── shared/                # Journaux, mesures et contrôle d'état communs (Go, Python)
+├── monitoring/            # Configuration de Prometheus
+├── scripts/               # Vérifications sur une pile démarrée
 ├── db/                    # Migrations SQL + seeds
 │   ├── migrations/
 │   └── seeds/
@@ -281,7 +303,8 @@ nexusflow/
 | **CQRS** | Lectures/écritures séparées (Redis cache + PG writes) |
 | **Event-Driven** | Notifications asynchrones via Redis Pub/Sub |
 | **Polyglot Persistence** | PostgreSQL (schémas isolés) + Redis (cache/messaging) |
-| **Health Check** | Endpoint agrégé + Docker healthchecks |
+| **Health Check** | Chaque service interroge ses dépendances, la passerelle rassemble |
+| **Correlation ID** | Un identifiant par demande, de l'écran aux e-mails |
 | **Graceful Shutdown** | Capture SIGINT/SIGTERM dans tous les services |
 
 ---
@@ -301,6 +324,12 @@ make e2e
 # Couper puis relancer Redis, et vérifier que NexusFlow tient et se rétablit
 make outage
 
+# Provoquer de vraies pannes, et comparer l'état annoncé à la réalité
+make monitoring
+
+# Vérifier qu'une commande se suit dans les journaux, sans donnée personnelle
+make logs-check
+
 # Vérifier le format du code Go
 make lint
 
@@ -313,8 +342,8 @@ make proto
 ## 🛣️ Roadmap
 
 - [ ] **Kubernetes manifests** — Déploiement sur cluster K8s
-- [ ] **Service Mesh** — Istio/Linkerd pour observabilité
-- [ ] **Prometheus + Grafana** — Métriques et alerting
+- [ ] **Service Mesh** — Istio/Linkerd
+- [ ] **Alertes et tableaux de bord** — À partir des mesures de Prometheus
 - [ ] **Saga Pattern** — Transactions distribuées complètes
 - [ ] **CI/CD** — GitHub Actions → build → test → deploy
 - [ ] **Rate Limiting avancé** — Par user, par endpoint
