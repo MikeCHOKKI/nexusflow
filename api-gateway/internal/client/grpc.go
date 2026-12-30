@@ -13,11 +13,11 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 )
 
-// Clients holds all gRPC service connections.
+// Clients holds all gRPC service connections. The order service is not one of
+// them: it speaks HTTP (see handler.OrderHandler).
 type Clients struct {
 	User    pb.UserServiceClient
 	Catalog pb.CatalogServiceClient
-	Order   pb.OrderServiceClient
 	Payment pb.PaymentServiceClient
 
 	Conns []*grpc.ClientConn
@@ -25,7 +25,7 @@ type Clients struct {
 
 // New initialises all gRPC clients from the given addresses.
 // Call Close() on the returned Clients to clean up connections.
-func New(userAddr, catalogAddr, orderAddr, paymentAddr string) (*Clients, error) {
+func New(userAddr, catalogAddr, paymentAddr string) (*Clients, error) {
 	clients := &Clients{}
 
 	conn, err := dial(userAddr)
@@ -41,13 +41,6 @@ func New(userAddr, catalogAddr, orderAddr, paymentAddr string) (*Clients, error)
 	}
 	clients.Conns = append(clients.Conns, conn)
 	clients.Catalog = pb.NewCatalogServiceClient(conn)
-
-	conn, err = dial(orderAddr)
-	if err != nil {
-		return nil, fmt.Errorf("order service: %w", err)
-	}
-	clients.Conns = append(clients.Conns, conn)
-	clients.Order = pb.NewOrderServiceClient(conn)
 
 	conn, err = dial(paymentAddr)
 	if err != nil {
