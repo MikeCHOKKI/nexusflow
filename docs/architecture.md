@@ -5,7 +5,7 @@ Ce document décrit ce que fait le code. Le pourquoi des choix est dans les [fic
 ## Vue d'ensemble
 
 ```mermaid
-flowchart LR
+flowchart TB
     web["Interface<br/>React, nginx"] -->|REST| gw["api-gateway<br/>Go"]
 
     gw -->|gRPC| user["service-user<br/>Go"]
@@ -61,7 +61,8 @@ sequenceDiagram
     S-->>O: nom, prix, devise
     O->>O: enregistrer la commande
     O-)R: order.created
-    O-->>C: 201, commande « en attente »
+    O-->>G: commande « en attente »
+    G-->>C: 201
     R-)N: order.created
     N->>N: e-mail de confirmation
 

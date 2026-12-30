@@ -41,7 +41,7 @@ copier `.env.example` en `.env`. `make help` liste toutes les commandes.
 ## Comment c'est fait
 
 ```mermaid
-flowchart LR
+flowchart TB
     web["Interface<br/>React, nginx"] -->|REST| gw["api-gateway<br/>Go"]
 
     gw -->|gRPC| user["service-user<br/>Go"]
