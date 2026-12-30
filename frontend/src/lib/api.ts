@@ -86,7 +86,15 @@ export interface DashboardStats {
   totalUsers: number | null;
   ordersTrend: { date: string; count: number }[] | null;
   recentOrders: Order[] | null;
-  services: { name: string; status: "up" | "down"; latencyMs: number }[];
+  services: ServiceState[];
+}
+
+/** down sans dépendance manquante : le service n'a pas répondu du tout. */
+export interface ServiceState {
+  name: string;
+  status: "up" | "degraded" | "down";
+  latencyMs: number;
+  missing: string[];
 }
 
 /* ─── Session ─── */
@@ -153,7 +161,10 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       sessionExpired();
     }
     const { message = "" } = (envelope?.data ?? {}) as { message?: string };
-    throw new Error(explain(response.ok ? 502 : response.status, message));
+    const status = response.ok ? 502 : response.status;
+    // Pour une panne, l'identifiant de la demande mène aux lignes de journal.
+    const reference = status >= 500 && response.headers.get("X-Request-ID");
+    throw new Error(explain(status, message) + (reference ? ` Référence : ${reference}` : ""));
   }
   return envelope.data as T;
 }

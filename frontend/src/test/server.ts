@@ -55,7 +55,7 @@ const defaults: Routes = {
     totalProducts: 5, totalOrders: 2, totalRevenue: 450000, totalUsers: 3,
     ordersTrend: [{ date: "2026-12-29", count: 2 }],
     recentOrders: [unpaidOrder],
-    services: [{ name: "service-order", status: "up", latencyMs: 7 }],
+    services: [{ name: "service-order", status: "up", latencyMs: 7, missing: [] }],
   }],
 };
 
@@ -72,7 +72,10 @@ export function fakeServer(routes: Routes = {}) {
     if (!answer) throw new TypeError("Failed to fetch");
     const [status, data] = typeof answer === "function" ? answer(body) : answer;
     if (status === 204) return new Response(null, { status });
-    return new Response(JSON.stringify({ success: status < 300, data, error: "" }), { status });
+    return new Response(JSON.stringify({ success: status < 300, data, error: "" }), {
+      status,
+      headers: { "X-Request-ID": "5f3a9c0be1d2f467" },
+    });
   });
   return calls;
 }
