@@ -11,6 +11,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 )
@@ -107,5 +108,36 @@ func TestPanicBecomesAnError(t *testing.T) {
 	}
 	if entry := last(); entry["level"] != "ERROR" || entry["code"] != "Internal" {
 		t.Errorf("logged %v", entry)
+	}
+}
+
+func TestFailedCallsNameTheServiceThatFailed(t *testing.T) {
+	last := captureLogs(t)
+	ctx := WithRequestID(context.Background(), "abc")
+
+	conn, err := grpc.NewClient("passthrough:///service-catalog:50052", grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = UnaryClient(ctx, info.FullMethod, nil, nil, conn, func(context.Context, string, any, any, *grpc.ClientConn, ...grpc.CallOption) error {
+		return status.Error(codes.Unavailable, "connection refused")
+	})
+	if entry := last(); entry["msg"] != "call failed" || entry["to"] != "service-catalog:50052" ||
+		entry["operation"] != "GetPayment" || entry["request_id"] != "abc" {
+		t.Errorf("gRPC failure logged as %v", entry)
+	}
+
+	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	address := broken.Listener.Addr().String()
+	for _, want := range []string{"503", "Unreachable"} { // it answers an error, then stops
+		r, _ := http.NewRequestWithContext(ctx, http.MethodPut, broken.URL+"/orders/42/payment", nil)
+		_, _ = Transport{}.RoundTrip(r)
+		if entry := last(); entry["msg"] != "call failed" || entry["to"] != address || entry["code"] != want {
+			t.Errorf("HTTP failure logged as %v, want code %s", entry, want)
+		}
+		broken.Close()
 	}
 }

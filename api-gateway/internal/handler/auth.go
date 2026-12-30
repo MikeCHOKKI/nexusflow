@@ -34,7 +34,7 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := h.clients.User.Register(r.Context(), &req)
 	if err != nil {
-		writeGRPCError(w, r, err)
+		writeGRPCError(w, err)
 		return
 	}
 
@@ -60,7 +60,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := h.clients.User.Login(r.Context(), &req)
 	if err != nil {
-		writeGRPCError(w, r, err)
+		writeGRPCError(w, err)
 		return
 	}
 
@@ -81,7 +81,7 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 
 	user, err := h.clients.User.GetUser(r.Context(), &pb.GetUserRequest{Id: userID})
 	if err != nil {
-		writeGRPCError(w, r, err)
+		writeGRPCError(w, err)
 		return
 	}
 

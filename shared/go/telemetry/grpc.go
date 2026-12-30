@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"path"
 	"runtime/debug"
+	"strings"
 	"time"
 
 	"google.golang.org/grpc"
@@ -14,12 +15,18 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// UnaryClient sends the request identifier along with gRPC calls.
+// UnaryClient sends the request identifier along with gRPC calls, and logs those
+// that fail with the name of the service called.
 func UnaryClient(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoke grpc.UnaryInvoker, opts ...grpc.CallOption) error {
 	if id := RequestID(ctx); id != "" {
 		ctx = metadata.AppendToOutgoingContext(ctx, requestIDHeader, id)
 	}
-	return invoke(ctx, method, req, reply, cc, opts...)
+	err := invoke(ctx, method, req, reply, cc, opts...)
+	if code := status.Code(err); isFailure(code) {
+		to := cc.Target()
+		callFailed(ctx, to[strings.LastIndex(to, "/")+1:], path.Base(method), code.String(), err)
+	}
+	return err
 }
 
 // UnaryServer reads the request identifier, logs and measures the call, and

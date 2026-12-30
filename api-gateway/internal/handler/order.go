@@ -80,7 +80,7 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		"customer_name":    middleware.UserNameFromContext(r.Context()),
 	})
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "order service unavailable: "+err.Error())
+		writeError(w, http.StatusBadGateway, "order service unavailable")
 		return
 	}
 	defer resp.Body.Close()
@@ -115,7 +115,7 @@ func (h *OrderHandler) read(ctx context.Context, path string) (*http.Response, e
 func (h *OrderHandler) get(w http.ResponseWriter, r *http.Request, path string) {
 	resp, err := h.read(r.Context(), path)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "order service unavailable: "+err.Error())
+		writeError(w, http.StatusBadGateway, "order service unavailable")
 		return
 	}
 	defer resp.Body.Close()
@@ -160,7 +160,7 @@ func (h *OrderHandler) UpdateOrderStatus(w http.ResponseWriter, r *http.Request)
 
 	resp, err := h.send(r.Context(), http.MethodPut, "/orders/"+url.PathEscape(id)+"/status", body)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "order service unavailable: "+err.Error())
+		writeError(w, http.StatusBadGateway, "order service unavailable")
 		return
 	}
 	defer resp.Body.Close()

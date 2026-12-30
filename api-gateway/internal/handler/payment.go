@@ -76,7 +76,7 @@ func (h *PaymentHandler) ProcessPayment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "order service unavailable: "+err.Error())
+		writeError(w, http.StatusBadGateway, "order service unavailable")
 		return
 	}
 	if order.Status == "cancelled" || order.Status == "refunded" {
@@ -92,7 +92,7 @@ func (h *PaymentHandler) ProcessPayment(w http.ResponseWriter, r *http.Request) 
 		Method:   pb.PaymentMethod(method),
 	})
 	if err != nil {
-		writeGRPCError(w, r, err)
+		writeGRPCError(w, err)
 		return
 	}
 
@@ -157,7 +157,7 @@ func (h *PaymentHandler) GetPayment(w http.ResponseWriter, r *http.Request) {
 		Id: id,
 	})
 	if err != nil {
-		writeGRPCError(w, r, err)
+		writeGRPCError(w, err)
 		return
 	}
 	// Même réponse que pour un paiement inexistant : ne pas révéler qu'il existe.
@@ -197,7 +197,7 @@ func (h *PaymentHandler) ListPayments(w http.ResponseWriter, r *http.Request) {
 		UserId: owner,
 	})
 	if err != nil {
-		writeGRPCError(w, r, err)
+		writeGRPCError(w, err)
 		return
 	}
 
@@ -222,7 +222,7 @@ func (h *PaymentHandler) RefundPayment(w http.ResponseWriter, r *http.Request) {
 		Reason:    body.Reason,
 	})
 	if err != nil {
-		writeGRPCError(w, r, err)
+		writeGRPCError(w, err)
 		return
 	}
 	// L'argent est rendu ; un second appel réparerait le statut de la commande.

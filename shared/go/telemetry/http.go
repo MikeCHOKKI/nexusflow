@@ -1,6 +1,7 @@
 package telemetry
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -38,7 +39,7 @@ func (r *statusRecorder) WriteHeader(status int) {
 	r.ResponseWriter.WriteHeader(status)
 }
 
-// Transport sends the request identifier along with outgoing HTTP calls.
+// Transport does the same as UnaryClient for outgoing HTTP calls.
 type Transport struct{}
 
 func (Transport) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -46,5 +47,11 @@ func (Transport) RoundTrip(r *http.Request) (*http.Response, error) {
 		r = r.Clone(r.Context())
 		r.Header.Set(requestIDHeader, id)
 	}
-	return http.DefaultTransport.RoundTrip(r)
+	resp, err := http.DefaultTransport.RoundTrip(r)
+	if err != nil {
+		callFailed(r.Context(), r.URL.Host, r.Method+" "+r.URL.Path, "Unreachable", err)
+	} else if resp.StatusCode >= 500 {
+		callFailed(r.Context(), r.URL.Host, r.Method+" "+r.URL.Path, strconv.Itoa(resp.StatusCode), errors.New(resp.Status))
+	}
+	return resp, err
 }
