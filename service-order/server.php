@@ -44,6 +44,8 @@ if ($uri === '/health') {
     exit;
 }
 
+NexusFlow\Telemetry::observe($_SERVER['REQUEST_METHOD'], $uri, $_SERVER['HTTP_X_REQUEST_ID'] ?? '');
+
 // ─── CORS Headers (dev) ───────────────────────────────────────
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
@@ -65,7 +67,7 @@ try {
 } catch (NexusFlow\OrderException $e) {
     json_response(null, $e->getMessage(), $e->httpStatus);
 } catch (\Throwable $e) {
-    error_log((string) $e);
+    NexusFlow\Telemetry::log('ERROR', 'unexpected error', NexusFlow\Telemetry::describe($e));
     http_response_code(500);
     header('Content-Type: application/json; charset=utf-8');
 

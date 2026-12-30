@@ -32,12 +32,8 @@ class Database
                     PDO::ATTR_STRINGIFY_FETCHES  => false,
                 ]);
             } catch (PDOException $e) {
-                http_response_code(500);
-                echo json_encode([
-                    'success' => false,
-                    'error'   => 'Erreur de connexion à la base de données',
-                ]);
-                exit(1);
+                Telemetry::log('ERROR', 'cannot connect to PostgreSQL', Telemetry::describe($e));
+                throw new OrderException('Base de données injoignable', 503);
             }
         }
 

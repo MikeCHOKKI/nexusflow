@@ -30,6 +30,7 @@ import common_pb2
 from cache import cache
 from config import settings
 from db import db
+from interceptors import ObserveInterceptor
 
 logger = logging.getLogger(__name__)
 
@@ -214,7 +215,7 @@ class CatalogServiceServicer(catalog_pb2_grpc.CatalogServiceServicer):
 
 async def start_grpc_server() -> grpc_aio.Server:
     """Crée, configure et démarre le serveur gRPC asynchrone."""
-    server = grpc_aio.server()
+    server = grpc_aio.server(interceptors=[ObserveInterceptor()])
     catalog_pb2_grpc.add_CatalogServiceServicer_to_server(
         CatalogServiceServicer(),
         server,

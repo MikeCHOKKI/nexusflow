@@ -4,6 +4,7 @@ go 1.22
 
 require (
 	github.com/MikeCHOKKI/nexusflow/protos/gen/go v0.0.0-00010101000000-000000000000
+	github.com/MikeCHOKKI/nexusflow/shared/go v0.0.0-00010101000000-000000000000
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.5.5
 	google.golang.org/grpc v1.64.0
@@ -23,3 +24,5 @@ require (
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20240318140521-94a12d6c2237 // indirect
 	google.golang.org/protobuf v1.33.0 // indirect
 )
+
+replace github.com/MikeCHOKKI/nexusflow/shared/go => ../shared/go

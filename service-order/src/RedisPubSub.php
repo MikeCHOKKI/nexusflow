@@ -35,9 +35,10 @@ class RedisPubSub
     public function publish(string $type, array $data): void
     {
         $payload = json_encode([
-            'type'      => $type,
-            'data'      => $data,
-            'timestamp' => gmdate('Y-m-d\TH:i:s\Z'),
+            'type'       => $type,
+            'data'       => $data,
+            'timestamp'  => gmdate('Y-m-d\TH:i:s\Z'),
+            'request_id' => Telemetry::requestId(),
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
         $this->redis->publish($this->channel, $payload);

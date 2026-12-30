@@ -25,7 +25,7 @@ class ProductCache:
 
     async def connect(self) -> None:
         """Initialise la connexion Redis."""
-        logger.info("Connecting to Redis at %s ...", settings.redis_url)
+        logger.info("Connecting to Redis...")
         self._redis = aioredis.from_url(
             settings.redis_url,
             decode_responses=True,

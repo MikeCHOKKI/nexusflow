@@ -31,7 +31,7 @@ func (h *CatalogHandler) ListProducts(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := h.clients.Catalog.ListProducts(r.Context(), req)
 	if err != nil {
-		writeGRPCError(w, err)
+		writeGRPCError(w, r, err)
 		return
 	}
 
@@ -44,7 +44,7 @@ func (h *CatalogHandler) GetProduct(w http.ResponseWriter, r *http.Request) {
 
 	product, err := h.clients.Catalog.GetProduct(r.Context(), &pb.GetProductRequest{Id: id})
 	if err != nil {
-		writeGRPCError(w, err)
+		writeGRPCError(w, r, err)
 		return
 	}
 
@@ -66,7 +66,7 @@ func (h *CatalogHandler) CreateProduct(w http.ResponseWriter, r *http.Request) {
 
 	product, err := h.clients.Catalog.CreateProduct(r.Context(), &req)
 	if err != nil {
-		writeGRPCError(w, err)
+		writeGRPCError(w, r, err)
 		return
 	}
 
@@ -86,7 +86,7 @@ func (h *CatalogHandler) UpdateProduct(w http.ResponseWriter, r *http.Request) {
 
 	product, err := h.clients.Catalog.UpdateProduct(r.Context(), &req)
 	if err != nil {
-		writeGRPCError(w, err)
+		writeGRPCError(w, r, err)
 		return
 	}
 
@@ -99,7 +99,7 @@ func (h *CatalogHandler) DeleteProduct(w http.ResponseWriter, r *http.Request) {
 
 	_, err := h.clients.Catalog.DeleteProduct(r.Context(), &pb.DeleteProductRequest{Id: id})
 	if err != nil {
-		writeGRPCError(w, err)
+		writeGRPCError(w, r, err)
 		return
 	}
 

@@ -47,7 +47,7 @@ class OrderService
         try {
             $this->pubSub->orderCreated($order['id'], $userId, $customerEmail, $order['total_amount'], $order['currency'], $order['items'], $customerName);
         } catch (\Throwable $e) {
-            error_log("Notification non envoyée pour la commande {$order['id']} : {$e->getMessage()}");
+            Telemetry::log('WARN', 'notification non envoyée', ['order_id' => $order['id']] + Telemetry::describe($e));
         }
 
         return $order;
@@ -372,7 +372,7 @@ class OrderService
         try {
             $this->pubSub->orderStatusChanged($id, $userId, $customerEmail, $customerName, $oldStatus, $status);
         } catch (\Throwable $e) {
-            error_log("Notification non envoyée pour la commande $id : {$e->getMessage()}");
+            Telemetry::log('WARN', 'notification non envoyée', ['order_id' => $id] + Telemetry::describe($e));
         }
 
         return $order;
@@ -432,7 +432,7 @@ class OrderService
             try {
                 $this->pubSub->orderStatusChanged($id, $customer['user_id'], $customer['customer_email'] ?? '', $customer['customer_name'] ?? 'Client', $customer['status'], 'refunded');
             } catch (\Throwable $e) {
-                error_log("Notification non envoyée pour la commande $id : {$e->getMessage()}");
+                Telemetry::log('WARN', 'notification non envoyée', ['order_id' => $id] + Telemetry::describe($e));
             }
         }
 

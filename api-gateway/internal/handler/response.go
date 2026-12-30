@@ -3,7 +3,7 @@ package handler
 
 import (
 	"encoding/json"
-	"log"
+	"log/slog"
 	"net/http"
 	"regexp"
 
@@ -68,7 +68,7 @@ func RequireUUID(next http.Handler) http.Handler {
 
 // writeGRPCError translates the failure of an internal service. Its details stay
 // in our logs.
-func writeGRPCError(w http.ResponseWriter, err error) {
+func writeGRPCError(w http.ResponseWriter, r *http.Request, err error) {
 	s := status.Convert(err)
 	switch s.Code() {
 	case codes.InvalidArgument:
@@ -80,10 +80,10 @@ func writeGRPCError(w http.ResponseWriter, err error) {
 	case codes.FailedPrecondition, codes.AlreadyExists:
 		writeError(w, http.StatusConflict, s.Message())
 	case codes.Unavailable, codes.DeadlineExceeded:
-		log.Printf("[gateway] service unavailable: %v", err)
+		slog.ErrorContext(r.Context(), "service unavailable", "error", err)
 		writeError(w, http.StatusServiceUnavailable, "service unavailable, try again later")
 	default:
-		log.Printf("[gateway] internal error: %v", err)
+		slog.ErrorContext(r.Context(), "service failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
 	}
 }

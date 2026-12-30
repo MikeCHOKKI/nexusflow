@@ -3,7 +3,7 @@ package grpc
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -52,7 +52,7 @@ func (s *userServer) Register(ctx context.Context, req *nexusflow.RegisterReques
 		case err == db.ErrAlreadyExists:
 			return nil, status.Error(codes.AlreadyExists, "email already registered")
 		default:
-			log.Printf("Register error: %v", err)
+			slog.ErrorContext(ctx, "Register failed", "error", err)
 			return nil, status.Error(codes.Internal, "registration failed")
 		}
 	}
@@ -74,7 +74,7 @@ func (s *userServer) Login(ctx context.Context, req *nexusflow.LoginRequest) (*n
 	token, expiresAt, user, err := s.auth.Login(ctx, req.Email, req.Password)
 	if err != nil {
 		// Une seule réponse, pour ne pas révéler si le compte existe.
-		log.Printf("Login error: %v", err)
+		slog.WarnContext(ctx, "login refused", "error", err)
 		if errors.Is(err, service.ErrUnavailable) {
 			return nil, status.Error(codes.Unavailable, "user store unavailable")
 		}
@@ -100,7 +100,7 @@ func (s *userServer) GetUser(ctx context.Context, req *nexusflow.GetUserRequest)
 		if err == db.ErrNotFound {
 			return nil, status.Error(codes.NotFound, "user not found")
 		}
-		log.Printf("GetUser error: %v", err)
+		slog.ErrorContext(ctx, "GetUser failed", "error", err)
 		return nil, status.Error(codes.Internal, "failed to get user")
 	}
 
@@ -134,7 +134,7 @@ func (s *userServer) UpdateUser(ctx context.Context, req *nexusflow.UpdateUserRe
 		if err == db.ErrNotFound {
 			return nil, status.Error(codes.NotFound, "user not found")
 		}
-		log.Printf("UpdateUser error: %v", err)
+		slog.ErrorContext(ctx, "UpdateUser failed", "error", err)
 		return nil, status.Error(codes.Internal, "failed to update user")
 	}
 
@@ -150,7 +150,7 @@ func (s *userServer) ValidateToken(ctx context.Context, req *nexusflow.ValidateT
 
 	user, err := s.auth.ValidateToken(ctx, req.Token)
 	if err != nil {
-		log.Printf("ValidateToken error: %v", err)
+		slog.WarnContext(ctx, "token refused", "error", err)
 		if errors.Is(err, service.ErrUnavailable) {
 			return nil, status.Error(codes.Unavailable, "user store unavailable")
 		}
@@ -165,7 +165,7 @@ func (s *userServer) ValidateToken(ctx context.Context, req *nexusflow.ValidateT
 func (s *userServer) ListUsers(ctx context.Context, req *nexusflow.ListUsersRequest) (*nexusflow.ListUsersResponse, error) {
 	users, total, err := s.db.ListUsers(ctx, req.Page, req.Limit, req.Role)
 	if err != nil {
-		log.Printf("ListUsers error: %v", err)
+		slog.ErrorContext(ctx, "ListUsers failed", "error", err)
 		return nil, status.Error(codes.Internal, "failed to list users")
 	}
 

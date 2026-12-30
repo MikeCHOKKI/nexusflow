@@ -36,7 +36,7 @@ func (h *UsersHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
 		Limit: int32(limit),
 	})
 	if err != nil {
-		writeGRPCError(w, err)
+		writeGRPCError(w, r, err)
 		return
 	}
 
@@ -51,7 +51,7 @@ func (h *UsersHandler) GetUser(w http.ResponseWriter, r *http.Request) {
 		Id: id,
 	})
 	if err != nil {
-		writeGRPCError(w, err)
+		writeGRPCError(w, r, err)
 		return
 	}
 
@@ -74,7 +74,7 @@ func (h *UsersHandler) ToggleStatus(w http.ResponseWriter, r *http.Request) {
 		Id: id,
 	})
 	if err != nil {
-		writeGRPCError(w, err)
+		writeGRPCError(w, r, err)
 		return
 	}
 
@@ -84,7 +84,7 @@ func (h *UsersHandler) ToggleStatus(w http.ResponseWriter, r *http.Request) {
 		IsActive: !user.GetIsActive(),
 	})
 	if err != nil {
-		writeGRPCError(w, err)
+		writeGRPCError(w, r, err)
 		return
 	}
 

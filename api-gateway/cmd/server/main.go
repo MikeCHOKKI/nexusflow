@@ -4,7 +4,7 @@ package main
 import (
 	"context"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -14,11 +14,11 @@ import (
 	"github.com/MikeCHOKKI/nexusflow/api-gateway/internal/client"
 	"github.com/MikeCHOKKI/nexusflow/api-gateway/internal/config"
 	"github.com/MikeCHOKKI/nexusflow/api-gateway/internal/middleware"
+	"github.com/MikeCHOKKI/nexusflow/shared/go/telemetry"
 )
 
 func main() {
-	log.SetFlags(log.LstdFlags | log.Lshortfile)
-	log.Println("[gateway] starting nexusflow api gateway...")
+	telemetry.SetupLogs("api-gateway")
 
 	// ── Configuration ──────────────────────────────────────────
 	cfg := config.Load()
@@ -26,7 +26,7 @@ func main() {
 	// ── Redis ──────────────────────────────────────────────────
 	rdb, err := middleware.NewRedisClient(cfg.RedisURL)
 	if err != nil {
-		log.Fatalf("[gateway] redis: %v", err)
+		telemetry.Fatal("invalid Redis configuration", err)
 	}
 	defer rdb.Close()
 
@@ -38,7 +38,7 @@ func main() {
 		cfg.PaymentServiceAddr,
 	)
 	if err != nil {
-		log.Fatalf("[gateway] grpc clients: %v", err)
+		telemetry.Fatal("cannot create the gRPC clients", err)
 	}
 	defer clients.Close()
 
@@ -60,21 +60,19 @@ func main() {
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 
 	go func() {
-		log.Printf("[gateway] listening on %s", addr)
+		slog.Info("listening", "address", addr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("[gateway] serve: %v", err)
+			telemetry.Fatal("cannot serve", err)
 		}
 	}()
 
 	<-quit
-	log.Println("[gateway] shutting down gracefully...")
+	slog.Info("shutting down")
 
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer shutdownCancel()
 
 	if err := srv.Shutdown(shutdownCtx); err != nil {
-		log.Fatalf("[gateway] shutdown: %v", err)
+		telemetry.Fatal("shutdown interrupted", err)
 	}
-
-	log.Println("[gateway] stopped")
 }

@@ -37,7 +37,7 @@ class CatalogClient
         [$status] = $this->post('/release', $items);
         if ($status !== 204) {
             // Pas d'exception : la commande est déjà annulée. Le stock est à corriger à la main.
-            error_log('Stock non rendu (code ' . $status . ') : ' . json_encode($items));
+            Telemetry::log('ERROR', 'stock non rendu', ['code' => $status, 'items' => $items]);
         }
     }
 
@@ -46,7 +46,7 @@ class CatalogClient
     {
         $context = stream_context_create(['http' => [
             'method'        => 'POST',
-            'header'        => 'Content-Type: application/json',
+            'header'        => ['Content-Type: application/json', 'X-Request-ID: ' . Telemetry::requestId()],
             'content'       => json_encode(['items' => $items], JSON_THROW_ON_ERROR),
             'timeout'       => self::TIMEOUT_SECONDS,
             'ignore_errors' => true,

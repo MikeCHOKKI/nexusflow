@@ -9,6 +9,8 @@ Point d'entrée asynchrone :
 
 import asyncio
 import json
+import logging
+import time
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from threading import Thread
 
@@ -16,8 +18,10 @@ import redis.asyncio as aioredis
 from redis.exceptions import RedisError
 
 from config import settings
-from logger import logger
 from handlers import dispatch
+from telemetry import request_id, setup_logs
+
+logger = logging.getLogger(__name__)
 
 RETRY_SECONDS = 2
 
@@ -71,17 +75,28 @@ async def handle(raw: str) -> None:
         payload = json.loads(raw)
         event_type, data = payload["type"], payload["data"]
     except (ValueError, KeyError, TypeError) as exc:
-        logger.warning("Message invalide, ignoré", extra={"error": str(exc), "raw": raw[:200]})
+        logger.warning("Message invalide, ignoré", extra={"error": str(exc), "size": len(raw)})
         return
 
-    logger.info("Événement reçu", extra={"type": event_type, "order_id": data.get("order_id")})
+    request_id.set(payload.get("request_id") or "")
+    start = time.perf_counter()
+    failure = {}
     try:
         await dispatch(event_type, data)
     except Exception as exc:
-        logger.error(
-            "Erreur lors du traitement de l'événement",
-            extra={"type": event_type, "error": str(exc)},
-        )
+        failure = {"error": f"{type(exc).__name__}: {exc}"}
+    logger.log(
+        logging.ERROR if failure else logging.INFO,
+        "request",
+        extra={
+            "operation": event_type,
+            "code": "Error" if failure else "OK",
+            "duration_ms": int((time.perf_counter() - start) * 1000),
+            "order_id": data.get("order_id"),
+            **failure,
+        },
+    )
+    request_id.set("")
 
 
 async def listen_forever(client) -> None:
@@ -99,6 +114,7 @@ async def listen_forever(client) -> None:
 
 
 async def main() -> None:
+    setup_logs("service-notify", settings.log_level)
     logger.info(
         "Démarrage Notification Service",
         extra={"channel": settings.redis_notifications_channel},

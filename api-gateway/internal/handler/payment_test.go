@@ -77,7 +77,7 @@ func TestProcessPayment(t *testing.T) {
 			h := &PaymentHandler{
 				payments: payments,
 				orders:   NewOrderHandler(strings.TrimPrefix(orders.URL, "http://")),
-				notify:   func(event string, _ map[string]any) { events = append(events, event) },
+				notify:   func(_ context.Context, event string, _ map[string]any) { events = append(events, event) },
 			}
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/payments", strings.NewReader(`{"order_id":"c1","method":"WAVE"}`))
 			rec := httptest.NewRecorder()

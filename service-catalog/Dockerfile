@@ -11,6 +11,7 @@ RUN mkdir -p gen && \
     python -m grpc_tools.protoc --python_out=gen --grpc_python_out=gen -I protos protos/*.proto && \
     touch gen/__init__.py
 
+COPY shared/python/ .
 COPY service-catalog/ .
 
 # Tests : docker build --target test (étape ignorée par les builds normaux)

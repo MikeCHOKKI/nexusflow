@@ -4,20 +4,21 @@ Utilise aiosmtplib pour l'envoi SMTP asynchrone (via MailHog en dev)
 et logge les notifications pour les autres canaux.
 """
 
+import logging
 from html import escape
 
 import aiosmtplib
 from email.message import EmailMessage
 
 from config import settings
-from logger import logger
 from templates import order_confirmation, order_shipped, payment_receipt
 
+logger = logging.getLogger(__name__)
 
 SMTP_TIMEOUT = 10
 
 
-async def send_email(to: str, subject: str, body: str) -> bool:
+async def send_email(to: str, subject: str, body: str) -> None:
     """Envoie un email HTML via SMTP.
 
     Args:
@@ -25,8 +26,8 @@ async def send_email(to: str, subject: str, body: str) -> bool:
         subject: Sujet du message.
         body: Corps HTML.
 
-    Returns:
-        True si envoyé, False en cas d'erreur (loggée, pas de crash).
+    Raises:
+        Exception: l'envoi a échoué. L'appelant note l'événement en erreur.
     """
     msg = EmailMessage()
     msg["From"] = settings.smtp_from
@@ -41,19 +42,17 @@ async def send_email(to: str, subject: str, body: str) -> bool:
             port=settings.smtp_port,
             timeout=SMTP_TIMEOUT,
         )
-        logger.info(
-            "Email envoyé",
-            extra={"to": to, "subject": subject},
-        )
-        return True
+        logger.info("E-mail envoyé", extra={"subject": subject})
     except Exception as exc:
         logger.error(
-            "Échec envoi email vers %s (sujet: %s) : %s",
-            to,
-            subject,
-            str(exc),
+            "E-mail non envoyé",
+            extra={
+                "subject": subject,
+                "smtp": f"{settings.smtp_host}:{settings.smtp_port}",
+                "error": f"{type(exc).__name__}: {exc}",
+            },
         )
-        return False
+        raise
 
 
 TEMPLATE_MAP = {

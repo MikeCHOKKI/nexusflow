@@ -8,6 +8,7 @@ import (
 	"github.com/MikeCHOKKI/nexusflow/api-gateway/internal/config"
 	"github.com/MikeCHOKKI/nexusflow/api-gateway/internal/handler"
 	"github.com/MikeCHOKKI/nexusflow/api-gateway/internal/middleware"
+	"github.com/MikeCHOKKI/nexusflow/shared/go/telemetry"
 	"github.com/gorilla/mux"
 	"github.com/redis/go-redis/v9"
 )
@@ -17,9 +18,13 @@ func newRouter(cfg *config.Config, clients *client.Clients, rdb *redis.Client) *
 	r := mux.NewRouter()
 
 	// ── Global middleware ──────────────────────────────────────
+	// First, so that refused and unknown requests are logged too.
+	observe := telemetry.Observe(routePattern)
+	r.Use(observe)
+	r.NotFoundHandler = observe(http.NotFoundHandler())
+	r.MethodNotAllowedHandler = observe(http.HandlerFunc(methodNotAllowed))
 	r.Use(middleware.RateLimit(rdb, middleware.NewClientIP(cfg.TrustedProxy)))
 	r.Use(corsMiddleware)
-	r.Use(requestLogger)
 
 	// ── Handlers ───────────────────────────────────────────────
 	healthH := handler.NewHealthHandler(clients, clients.Conns)
@@ -96,10 +101,16 @@ func corsMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-// requestLogger logs incoming HTTP requests.
-func requestLogger(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Simple passthrough — structured logging can be added via zerolog/prometheus.
-		next.ServeHTTP(w, r)
-	})
+// routePattern returns "/api/v1/orders/{id}" for any order.
+func routePattern(r *http.Request) string {
+	if route := mux.CurrentRoute(r); route != nil {
+		if pattern, err := route.GetPathTemplate(); err == nil {
+			return pattern
+		}
+	}
+	return "unknown"
+}
+
+func methodNotAllowed(w http.ResponseWriter, _ *http.Request) {
+	w.WriteHeader(http.StatusMethodNotAllowed)
 }

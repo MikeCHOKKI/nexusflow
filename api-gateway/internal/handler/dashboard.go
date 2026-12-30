@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"sync"
 	"time"
@@ -71,7 +71,7 @@ func (h *DashboardHandler) Stats(w http.ResponseWriter, r *http.Request) {
 			health := serviceHealth{Name: source.service, Status: "up"}
 			start := time.Now()
 			if err := source.load(ctx, &stats); err != nil {
-				log.Printf("[dashboard] %s: %v", source.service, err)
+				slog.WarnContext(ctx, "figures missing from the dashboard", "from", source.service, "error", err)
 				health.Status = "down"
 			}
 			health.LatencyMs = time.Since(start).Milliseconds()

@@ -3,6 +3,7 @@ package handler
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/MikeCHOKKI/nexusflow/api-gateway/internal/middleware"
+	"github.com/MikeCHOKKI/nexusflow/shared/go/telemetry"
 	"github.com/gorilla/mux"
 )
 
@@ -37,15 +39,16 @@ func (h *OrderHandler) restURL(path string) string {
 }
 
 // orderHTTP leaves the order service the time to wait for the catalog (5 s).
-var orderHTTP = &http.Client{Timeout: 8 * time.Second}
+var orderHTTP = &http.Client{Timeout: 8 * time.Second, Transport: telemetry.Transport{}}
 
-// send calls the order service with a JSON body.
-func (h *OrderHandler) send(method, path string, body any) (*http.Response, error) {
+// send changes something in the order service. The change goes on if the caller
+// hangs up: half-done, it would leave a payment without its order.
+func (h *OrderHandler) send(ctx context.Context, method, path string, body any) (*http.Response, error) {
 	data, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequest(method, h.restURL(path), bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(context.WithoutCancel(ctx), method, h.restURL(path), bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +72,7 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.send(http.MethodPost, "/orders", map[string]interface{}{
+	resp, err := h.send(r.Context(), http.MethodPost, "/orders", map[string]interface{}{
 		"items":            body.Items,
 		"shipping_address": body.ShippingAddress,
 		"user_id":          middleware.UserIDFromContext(r.Context()),
@@ -92,16 +95,25 @@ func (h *OrderHandler) ListOrders(w http.ResponseWriter, r *http.Request) {
 			query.Set(name, v)
 		}
 	}
-	h.get(w, "/orders?"+query.Encode())
+	h.get(w, r, "/orders?"+query.Encode())
 }
 
 // GET /api/v1/orders/{id}
 func (h *OrderHandler) GetOrder(w http.ResponseWriter, r *http.Request) {
-	h.get(w, "/orders/"+url.PathEscape(mux.Vars(r)["id"])+"?"+ownerFilter(r).Encode())
+	h.get(w, r, "/orders/"+url.PathEscape(mux.Vars(r)["id"])+"?"+ownerFilter(r).Encode())
 }
 
-func (h *OrderHandler) get(w http.ResponseWriter, path string) {
-	resp, err := orderHTTP.Get(h.restURL(path))
+// read asks the order service for something.
+func (h *OrderHandler) read(ctx context.Context, path string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.restURL(path), nil)
+	if err != nil {
+		return nil, err
+	}
+	return orderHTTP.Do(req)
+}
+
+func (h *OrderHandler) get(w http.ResponseWriter, r *http.Request, path string) {
+	resp, err := h.read(r.Context(), path)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "order service unavailable: "+err.Error())
 		return
@@ -146,7 +158,7 @@ func (h *OrderHandler) UpdateOrderStatus(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	resp, err := h.send(http.MethodPut, "/orders/"+url.PathEscape(id)+"/status", body)
+	resp, err := h.send(r.Context(), http.MethodPut, "/orders/"+url.PathEscape(id)+"/status", body)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "order service unavailable: "+err.Error())
 		return
