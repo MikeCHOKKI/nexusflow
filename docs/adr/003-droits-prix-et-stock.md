@@ -1,6 +1,6 @@
 # ADR 003 : Qui décide des droits, du prix et du stock
 
-**Statut** : Proposé, accepté à la fusion de la pull request  
+**Statut** : Accepté le 2026-12-29, à la fusion de la [pull request nº 3](https://github.com/MikeCHOKKI/nexusflow/pull/3)  
 **Date** : 2026-12-29  
 **Décision** : Mike E.S. Chokki. Fiche rédigée avec l'aide de Claude (Anthropic).
 

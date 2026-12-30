@@ -1,6 +1,6 @@
 # ADR 005 : Une interface qui n'affiche que ce que les services répondent
 
-**Statut** : Proposé, accepté à la fusion de la pull request  
+**Statut** : Accepté le 2026-12-30, à la fusion de la [pull request nº 5](https://github.com/MikeCHOKKI/nexusflow/pull/5)  
 **Date** : 2026-12-29  
 **Décision** : Mike E.S. Chokki pour une interface honnête (connexion, vraies données, erreurs visibles). Le reste est
 proposé par Claude (Anthropic), qui a rédigé cette fiche.

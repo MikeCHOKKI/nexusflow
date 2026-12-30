@@ -1,116 +1,165 @@
-# Architecture NexusFlow
+# Architecture de NexusFlow
+
+Ce document décrit ce que fait le code. Le pourquoi des choix est dans les [fiches de décision](adr/).
 
 ## Vue d'ensemble
 
-NexusFlow est une architecture microservices où chaque service est indépendant, dockerisé et communique via des protocoles standardisés.
-
-## Services
-
 ```mermaid
-graph TB
-    subgraph "Clients"
-        FD[Frontend Dashboard<br/>React + Vite]
-    end
+flowchart LR
+    web["Interface<br/>React, nginx"] -->|REST| gw["api-gateway<br/>Go"]
 
-    subgraph "API Layer"
-        GW[API Gateway<br/>Go - :8080]
-    end
+    gw -->|gRPC| user["service-user<br/>Go"]
+    gw -->|gRPC| catalog["service-catalog<br/>Python"]
+    gw -->|HTTP| order["service-order<br/>PHP"]
+    gw -->|gRPC| payment["service-payment<br/>Go"]
+    order -->|"HTTP : réserver, rendre"| catalog
 
-    subgraph "Microservices"
-        US[User Service<br/>Go - :50051]
-        CS[Catalog Service<br/>Python - :50052]
-        OS[Order Service<br/>PHP - :50053]
-        PS[Payment Service<br/>Go - :50054]
-        NS[Notify Service<br/>Python - :50055]
-    end
+    user & catalog & order & payment --> pg[("PostgreSQL<br/>un schéma par service")]
 
-    subgraph "Infrastructure"
-        PG[(PostgreSQL 16)]
-        RD[(Redis 7)]
-        MH[MailHog]
-    end
-
-    FD -->|REST| GW
-    GW -->|gRPC| US
-    GW -->|gRPC| CS
-    GW -->|gRPC| OS
-    GW -->|gRPC| PS
-    OS -->|Pub/Sub| RD
-    NS -->|Sub| RD
-    NS -->|SMTP| MH
-    US --> PG
-    CS --> PG
-    OS --> PG
-    PS --> PG
-    GW -->|Pub/Sub| RD
-    PM[Prometheus] -.->|mesures| GW & US & CS & OS & PS & NS
+    gw & order -.->|événements| redis(["Redis"])
+    redis -.->|événements| notify["service-notify<br/>Python"]
+    notify -->|SMTP| mail["MailHog"]
 ```
 
-## Protocoles
+Prometheus lit aussi les mesures des six services toutes les quelques secondes. Il n'est pas dessiné, pour garder le schéma
+lisible.
 
-### gRPC
-- **Transport** : HTTP/2
-- **Sérialisation** : Protocol Buffers
-- **Services** : User, Catalog, Payment
-- **Avantages** : Typé, rapide, streaming bidirectionnel
+| Service | Rôle | Parle | Dépend de |
+|---|---|---|---|
+| `api-gateway` | Seule entrée : identité, droits, limite de requêtes, assemblage du tableau de bord | REST | Redis (facultatif) |
+| `service-user` | Comptes, mots de passe, jetons de connexion | gRPC | PostgreSQL, Redis (facultatif) |
+| `service-catalog` | Produits, prix, stock | gRPC et HTTP | PostgreSQL, Redis (facultatif) |
+| `service-order` | Commandes et leurs statuts | HTTP | PostgreSQL, catalogue, Redis (facultatif) |
+| `service-payment` | Paiements et remboursements, avec un prestataire simulé | gRPC | PostgreSQL |
+| `service-notify` | E-mails envoyés à la suite des événements | écoute Redis | Redis, serveur d'e-mails |
 
-### Redis Pub/Sub
-- **Canal** : `nexusflow:notifications`
-- **Événements** : `order.created`, `order.status_changed`, `payment.received`, `payment.failed`
-- **Avantages** : Découplage, scalabilité, <1ms latence
+Redis a quatre usages : compter les requêtes par adresse, garder la fiche d'un produit cinq minutes, consulter la liste des
+jetons révoqués et transporter les événements (canal `nexusflow:notifications`).
+
+## Une commande, du panier à l'e-mail
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor C as Client
+    participant G as api-gateway
+    participant U as service-user
+    participant O as service-order
+    participant S as service-catalog
+    participant P as service-payment
+    participant R as Redis
+    participant N as service-notify
+
+    Note over C,U: Les deux demandes commencent par ce contrôle
+    C->>G: demande + jeton
+    G->>U: ValidateToken
+    U-->>G: identité et rôle
+
+    C->>G: POST /orders (produits, quantités)
+    G->>O: POST /orders
+    O->>S: réserver les articles
+    S-->>O: nom, prix, devise
+    O->>O: enregistrer la commande
+    O-)R: order.created
+    O-->>C: 201, commande « en attente »
+    R-)N: order.created
+    N->>N: e-mail de confirmation
+
+    C->>G: POST /payments (commande, moyen)
+    G->>O: lire la commande du client
+    O-->>G: montant à payer
+    G->>P: ProcessPayment
+    P->>P: enregistrer, puis appeler le prestataire simulé
+    alt accepté (9 fois sur 10)
+        P-->>G: completed
+        G->>O: lier le paiement, confirmer la commande
+        G-)R: payment.received
+    else refusé
+        P-->>G: failed
+        G-)R: payment.failed
+    end
+    G-->>C: 200, résultat du paiement
+    R-)N: reçu ou refus
+    N->>N: e-mail au client
+```
+
+Le client n'envoie ni prix ni montant. Si l'enregistrement de la commande échoue, les articles réservés sont rendus.
+
+## Données
+
+```mermaid
+erDiagram
+    USERS ||--o{ ORDERS : "passe"
+    ORDERS ||--|{ ORDER_ITEMS : "contient"
+    PRODUCTS ||--o{ ORDER_ITEMS : "copié dans"
+    ORDERS ||--o{ PAYMENTS : "payée par"
+
+    USERS {
+        uuid id PK
+        string email UK
+        string password "empreinte bcrypt"
+        string role "admin ou customer"
+        bool is_active
+    }
+    PRODUCTS {
+        uuid id PK
+        string name
+        decimal price
+        string category
+        int stock
+    }
+    ORDERS {
+        uuid id PK
+        uuid user_id
+        decimal total_amount
+        enum status
+        uuid payment_id
+        string customer_email
+    }
+    ORDER_ITEMS {
+        uuid id PK
+        uuid order_id FK
+        uuid product_id
+        string product_name
+        int quantity
+        decimal unit_price
+    }
+    PAYMENTS {
+        uuid id PK
+        uuid order_id
+        decimal amount
+        enum method
+        enum status
+        string refund_reason
+    }
+```
+
+Seules les colonnes utiles à la lecture sont montrées ; le schéma complet est dans [`db/migrations`](../db/migrations).
+
+- **Un schéma par service** (`users`, `catalog`, `orders`, `payments`), et aucun service ne lit celui d'un autre. Une seule
+  liaison est donc vérifiée par la base : celle d'une commande et de ses articles. La séparation est une règle du code, car
+  tous utilisent le même compte PostgreSQL.
+- **Un article garde le nom et le prix du jour de l'achat** : modifier un produit ne change pas les anciennes commandes.
+- **Une commande a au plus un paiement en cours ou accepté**, grâce à un index unique. Les refus restent enregistrés.
+
+## Quand quelque chose tombe en panne
+
+| Panne | Ce qui se passe |
+|---|---|
+| Redis | L'API continue, sans cache, sans limite de requêtes et sans e-mails. Les notifications se réabonnent seules, mais les e-mails émis pendant la coupure sont perdus |
+| Un service interne | Les demandes qui en dépendent reçoivent une erreur 503 ou 502 ; les autres continuent |
+| Un service trop lent | Attente limitée : 5 s pour un appel gRPC, 8 s pour une commande, 0,3 s pour Redis |
+| Un service qui plante | Docker le relance |
+| PostgreSQL | Plus personne ne peut se connecter. `/health`, `docker compose ps` et Prometheus disent encore ce qui manque |
+
+`make outage` et `make monitoring` provoquent ces pannes pour de vrai, sauf la lenteur et le plantage. Détails :
+[ADR 004](adr/004-paiements-et-pannes.md) et [ADR 006](adr/006-journaux-mesures-et-etat.md).
 
 ## Sécurité
 
-- **JWT** : Tokens HMAC-SHA256, 24h d'expiration
-- **Rate Limiting** : Token bucket (100 req/min/IP)
-- **RBAC** : Rôles admin/customer
-- **PostgreSQL** : Schémas isolés, pas de cross-schema queries
-- **Docker** : Réseau interne, ports exposes sélectifs
-
-## Métriques de performance
-
-| Métrique | Objectif | Mesuré |
-|----------|----------|---------|
-| Latence gRPC | <5ms | — |
-| Latence Redis Pub/Sub | <1ms | — |
-| Temps démarrage complet | <30s | — |
-| Taille image Docker (Go) | ~15MB | — |
-| Taille image Docker (Python) | ~150MB | — |
-
-## Patterns implémentés
-
-### 1. API Gateway
-Point d'entrée unique : auth, rate limiting, routage.
-
-### 2. Service Isolation
-Chaque service a son propre schéma PostgreSQL, ses dépendances, son cycle de vie.
-
-### 3. Event-Driven
-Les notifications sont asynchrones via Redis Pub/Sub.
-
-### 4. Health Check
-Chaque service interroge ses propres dépendances et répond `up`, `degraded` ou `down` ; l'API Gateway rassemble les
-réponses. Un identifiant par demande relie les journaux, et Prometheus lit les mesures de chaque service
-([ADR 006](adr/006-journaux-mesures-et-etat.md)).
-
-### 5. Graceful Shutdown
-Tous les services capturent SIGINT/SIGTERM pour un arrêt propre.
-
-## Diagrammes disponibles
-
-Les diagrammes UML suivants sont disponibles au format PlantUML dans `docs/diagrams/` :
-
-| Diagramme | Fichier | Description |
-|-----------|---------|-------------|
-| Composants | `composants.puml` | Architecture des 6 microservices, dépendances, protocoles (REST/gRPC/Redis Pub-Sub/SMTP) et data stores (PostgreSQL, Redis, MailHog) |
-| Classes | `classes.puml` | Entités métier User, Product, OrderItem, Order, Payment avec attributs, méthodes, relations et enums (OrderStatus, PaymentMethod, PaymentStatus) |
-| Séquence (commande) | `sequence_commande.puml` | Flux complet : login → catalogue → création commande → paiement (90% succès) → notifications asynchrones via Redis Pub/Sub → email via MailHog |
-
-Pour générer les PNG/SVG depuis PlantUML :
-```bash
-# Avec le JAR PlantUML
-java -jar plantuml.jar docs/diagrams/*.puml
-
-# Avec Docker
-docker run --rm -v $(pwd)/docs/diagrams:/diagrams plantuml/plantuml -tpng /diagrams/*.puml
-```
+- **Identité** : jeton signé valable 24 heures, vérifié à chaque demande par `service-user`, qui refuse aussi les comptes
+  désactivés.
+- **Droits** : contrôlés par la passerelle ([ADR 003](adr/003-droits-prix-et-stock.md)). Les services internes lui font
+  confiance et n'ont donc aucun port ouvert.
+- **Limite de requêtes** : 100 par minute et par adresse.
+- **Journaux** : ni mot de passe, ni jeton, ni adresse de client ; `make logs-check` le vérifie sur une commande.
