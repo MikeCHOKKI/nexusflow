@@ -1,5 +1,5 @@
 # Régénère le code Go partagé avec des versions figées : make proto
-FROM golang:1.25-alpine AS gen
+FROM golang:1.27-alpine AS gen
 RUN apk --no-cache add curl unzip
 RUN curl -fsSL -o /tmp/protoc.zip https://github.com/protocolbuffers/protobuf/releases/download/v25.1/protoc-25.1-linux-x86_64.zip && \
     unzip -q /tmp/protoc.zip -d /usr/local

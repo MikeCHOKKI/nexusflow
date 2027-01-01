@@ -5,9 +5,6 @@ avec des valeurs par défaut pour le développement local.
 """
 
 from os import getenv
-from dotenv import load_dotenv
-
-load_dotenv()
 
 
 class Settings:

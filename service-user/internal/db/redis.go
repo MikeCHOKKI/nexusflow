@@ -5,7 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/go-redis/redis/v8"
+	"github.com/MikeCHOKKI/nexusflow/shared/go/telemetry"
+	"github.com/redis/go-redis/v9"
 )
 
 // RedisClient encapsule le client Redis pour la blacklist des tokens.
@@ -28,7 +29,9 @@ func NewRedisClient(redisURL string) (*RedisClient, error) {
 	opts.ReadTimeout = redisTimeout
 	opts.WriteTimeout = redisTimeout
 	opts.PoolTimeout = redisTimeout
-	opts.MaxRetries = -1 // aucun nouvel essai
+	opts.MaxRetries = -1   // aucun nouvel essai
+	opts.DialerRetries = 1 // une seule tentative de connexion, 5 par défaut
+	redis.SetLogger(telemetry.LibraryLogger{})
 	return &RedisClient{client: redis.NewClient(opts)}, nil
 }
 

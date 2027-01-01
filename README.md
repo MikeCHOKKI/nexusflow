@@ -121,7 +121,8 @@ Les e-mails de confirmation et de reçu arrivent dans MailHog. Toutes les routes
 | `make outage` | Redis coupé puis rétabli, arrêt propre de chaque service | oui |
 | `make logs-check` | Une commande se suit dans les journaux, sans donnée personnelle | oui |
 
-GitHub les lance toutes à chaque pull request.
+GitHub les lance toutes à chaque pull request. `make audit` cherche en plus les failles connues dans les bibliothèques, à la
+demande : son résultat dépend du jour, pas seulement du code.
 
 ## La part de l'IA
 
@@ -150,7 +151,7 @@ request suivante.
   24 heures. Il est gardé dans `localStorage`, à revoir avant toute mise en ligne.
 - **Les e-mails émis pendant une coupure de Redis sont perdus.**
 - **Pas d'alerte automatique** : Prometheus garde les mesures, mais personne n'est prévenu.
-- **Go 1.22, Node 20 et Alpine 3.19 ne sont plus maintenus.** Leur mise à jour est la prochaine étape.
+- **MailHog n'évolue plus depuis 2020.** Il ne sert qu'à capter les e-mails de la démonstration.
 
 Ensuite, NexusFlow servira de terrain à Vigie, un agent IA d'astreinte qui enquêtera sur ses pannes
 ([ADR 002](docs/adr/002-observabilite-et-pannes-provoquees.md)).

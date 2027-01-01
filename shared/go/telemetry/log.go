@@ -4,6 +4,7 @@ package telemetry
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -17,6 +18,14 @@ func SetupLogs(service string) {
 
 func newLogger(w io.Writer, service string) *slog.Logger {
 	return slog.New(requestHandler{slog.NewJSONHandler(w, nil)}).With("service", service)
+}
+
+// LibraryLogger puts the messages that a library prints by itself, such as the
+// Redis client, in the same JSON lines as ours.
+type LibraryLogger struct{}
+
+func (LibraryLogger) Printf(ctx context.Context, format string, args ...any) {
+	slog.WarnContext(ctx, fmt.Sprintf(format, args...))
 }
 
 // Fatal logs the error that prevents the service from running, then stops it.

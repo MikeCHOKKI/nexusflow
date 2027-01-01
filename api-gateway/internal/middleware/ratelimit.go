@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/MikeCHOKKI/nexusflow/shared/go/telemetry"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -62,7 +63,9 @@ func NewRedisClient(redisURL string) (*redis.Client, error) {
 	opts.ReadTimeout = redisTimeout
 	opts.WriteTimeout = redisTimeout
 	opts.PoolTimeout = redisTimeout
-	opts.MaxRetries = -1 // no retry
+	opts.MaxRetries = -1   // no retry
+	opts.DialerRetries = 1 // one connection attempt, 5 by default
+	redis.SetLogger(telemetry.LibraryLogger{})
 	return redis.NewClient(opts), nil
 }
 
